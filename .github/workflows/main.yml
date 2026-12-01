@@ -6,6 +6,7 @@ on:
 
 jobs:
   labeler:
+    if: github.event.issue.user.login == github.repository_owner
     runs-on: ubuntu-latest
 
     # Required so the job can write labels
@@ -13,19 +14,18 @@ jobs:
       issues: write           # add / remove labels
       contents: read          # read repository data (not strictly needed here)
 
-    env:
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}   # add in repo / org secrets
-      GH_TOKEN:        ${{ secrets.GITHUB_TOKEN }}    # supplied automatically
-
     steps:
       - name: Build LLM prompt
         id: prompt
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
         run: |
           jq -n \
-            --arg title "${{ github.event.issue.title }}" \
-            --arg body  "${{ github.event.issue.body }}" \
+            --arg title "$ISSUE_TITLE" \
+            --arg body  "$ISSUE_BODY" \
             '{
-               model:       "gpt-4.1-mini",          # or gpt-4o, gpt-3.5-turbo-1106, etc.
+               model:       "gpt-4.1-mini",
                temperature: 0.0,
                max_tokens:  64,
                messages: [
@@ -38,12 +38,14 @@ jobs:
 
       - name: Call OpenAI Chat Completion API
         id: llm
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: |
           set -euo pipefail
-      
+
           echo "### 📨 Request payload" >> "$GITHUB_STEP_SUMMARY"
           jq . payload.json | tee -a "$GITHUB_STEP_SUMMARY"
-      
+
           # ── request ─────────────────────────────────────────────
           body_file=$(mktemp)
           status=$(curl -sS \
@@ -53,37 +55,40 @@ jobs:
                     -o "$body_file" \
                     -w '%{http_code}' \
                     https://api.openai.com/v1/chat/completions)
-      
+
           body=$(cat "$body_file")
-      
+
           echo "### 📬 HTTP status: $status" >> "$GITHUB_STEP_SUMMARY"
           echo "### 📦 Raw response"         >> "$GITHUB_STEP_SUMMARY"
           echo "$body" | jq . | tee -a "$GITHUB_STEP_SUMMARY"
-      
+
           # ── extract labels (array or empty string) ─────────────
           echo "### 🔍 Debugging label extraction" >> "$GITHUB_STEP_SUMMARY"
-          
-          # Step 1: Extract content
+
           content=$(echo "$body" | jq -r '.choices[0].message.content // empty')
           echo "Step 1 - Raw content: $content" | tee -a "$GITHUB_STEP_SUMMARY"
-          
-          # Step 2: Clean markdown fences
+
           cleaned=$(echo "$content" | sed -e 's/```json//g' -e 's/```//g')
           echo "Step 2 - Cleaned: $cleaned" | tee -a "$GITHUB_STEP_SUMMARY"
-          
-          # Step 3: Parse as JSON array
+
           labels=$(echo "$cleaned" | jq -cM 'try . | select(type=="array")' || echo "")
           echo "Step 3 - Final labels: $labels" | tee -a "$GITHUB_STEP_SUMMARY"
-      
-          echo "labels=$labels" >> "$GITHUB_OUTPUT"
+
+          if [ -n "$labels" ]; then
+            printf '%s\n' "$labels" > labels.json
+          fi
 
       - name: Apply labels returned by LLM
-        if: ${{ steps.llm.outputs.labels != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
         run: |
-          echo '${{ steps.llm.outputs.labels }}' \
-            | jq -r '.[]' \
-            | while read -r label; do
-                # Create label if it doesn't exist, then add it to the issue
-                gh label create "$label" --repo "${{ github.repository }}" || true
-                gh issue edit ${{ github.event.issue.number }} --add-label "$label" --repo "${{ github.repository }}"
-              done
+          if [ ! -s labels.json ]; then
+            exit 0
+          fi
+          jq -r '.[]' labels.json | while IFS= read -r label; do
+            # Create label if it doesn't exist, then add it to the issue
+            gh label create --repo "$REPO" -- "$label" || true
+            gh issue edit "$ISSUE_NUMBER" --add-label="$label" --repo "$REPO"
+          done
