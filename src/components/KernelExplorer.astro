@@ -1,0 +1,444 @@
+---
+// Interactive 1D Kernel & Repulsion Explorer matching particle-lenia/src/main_gpu.ts
+---
+
+<div class="ke-card" id="kernel-explorer">
+  <div class="ke-header">
+    <div>
+      <div class="ke-eyebrow">Interactive Explorer</div>
+      <div class="ke-title">Radial Kernel &amp; Repulsion Profiles</div>
+    </div>
+    <div class="ke-legend" aria-label="Plot legend">
+      <span class="ke-leg-item"><span class="ke-swatch ke-swatch-k"></span>Kernel K(r)</span>
+      <span class="ke-leg-item"><span class="ke-swatch ke-swatch-r"></span>Repulsion R(r)</span>
+    </div>
+  </div>
+
+  <div class="ke-tabs" role="tablist" aria-label="Kernel families">
+    <button type="button" class="ke-tab active" data-kernel="mexican_hat" role="tab" aria-selected="true">Mexican Hat</button>
+    <button type="button" class="ke-tab" data-kernel="gaussian" role="tab" aria-selected="false">Gaussian</button>
+    <button type="button" class="ke-tab" data-kernel="sinc" role="tab" aria-selected="false">Sinc</button>
+    <button type="button" class="ke-tab" data-kernel="polynomial" role="tab" aria-selected="false">Polynomial</button>
+    <button type="button" class="ke-tab" data-kernel="exponential" role="tab" aria-selected="false">Exponential</button>
+    <button type="button" class="ke-tab" data-kernel="sigmoid" role="tab" aria-selected="false">Sigmoid</button>
+  </div>
+
+  <div class="ke-plots">
+    <div class="ke-plot-box">
+      <div class="ke-plot-label">Potential profile &mdash; <code>K(r)</code> &amp; short-range <code>R(r)</code></div>
+      <svg id="ke-svg-val" viewBox="0 0 420 200" class="ke-svg" role="img" aria-label="Kernel and repulsion potential plot"></svg>
+    </div>
+    <div class="ke-plot-box">
+      <div class="ke-plot-label">Radial gradient &mdash; <code>dK/dr</code> (blue) &amp; outward <code>-dR/dr</code> (red)</div>
+      <svg id="ke-svg-der" viewBox="0 0 420 200" class="ke-svg" role="img" aria-label="Kernel and repulsion derivative plot"></svg>
+    </div>
+  </div>
+
+  <div class="ke-controls">
+    <label class="ke-slider">
+      <span>Ring radius <code>&mu;<sub>k</sub></code></span>
+      <input type="range" id="ke-mu" min="1.5" max="7.5" step="0.1" value="4.2" />
+      <output id="ke-mu-val">4.2</output>
+    </label>
+    <label class="ke-slider">
+      <span>Kernel width <code>&sigma;<sub>k</sub></code></span>
+      <input type="range" id="ke-sigma" min="0.4" max="2.5" step="0.05" value="1.20" />
+      <output id="ke-sigma-val">1.20</output>
+    </label>
+    <label class="ke-slider">
+      <span>Repulsion <code>c<sub>rep</sub></code></span>
+      <input type="range" id="ke-crep" min="0.3" max="2.5" step="0.05" value="1.20" />
+      <output id="ke-crep-val">1.20</output>
+    </label>
+  </div>
+
+  <div class="ke-note" id="ke-note"></div>
+</div>
+
+<style>
+  .ke-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1.25rem 1.35rem;
+    margin: 1.5rem 0 2rem;
+    box-shadow: 0 2px 10px rgba(20, 24, 29, 0.04);
+  }
+
+  .ke-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.75rem 1.2rem;
+    margin-bottom: 0.95rem;
+  }
+
+  .ke-eyebrow {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+
+  .ke-title {
+    font-family: var(--serif);
+    font-size: 1.18rem;
+    font-weight: 700;
+    color: #14181d;
+    line-height: 1.25;
+  }
+
+  .ke-legend {
+    display: flex;
+    gap: 1rem;
+    font-size: 0.8rem;
+    color: var(--ink-muted);
+  }
+
+  .ke-leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .ke-swatch {
+    width: 14px;
+    height: 3px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+
+  .ke-swatch-k { background: #1d5b8c; }
+  .ke-swatch-r { background: #b83227; }
+
+  .ke-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 1rem;
+  }
+
+  .ke-tab {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-alt);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 0.8rem;
+    font-weight: 500;
+    padding: 0.34rem 0.72rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .ke-tab:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .ke-tab.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+
+  .ke-plots {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.9rem;
+    margin-bottom: 1rem;
+  }
+
+  .ke-plot-box {
+    background: #fcfbf8;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.65rem 0.75rem 0.5rem;
+  }
+
+  .ke-plot-label {
+    font-size: 0.76rem;
+    color: var(--ink-muted);
+    margin-bottom: 0.35rem;
+  }
+
+  .ke-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .ke-controls {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem 1.1rem;
+    padding: 0.85rem 0.95rem;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 0.85rem;
+  }
+
+  .ke-slider {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.25rem 0.5rem;
+    font-size: 0.8rem;
+    color: var(--ink);
+  }
+
+  .ke-slider input[type="range"] {
+    grid-column: 1 / -1;
+    width: 100%;
+    accent-color: var(--accent);
+    margin: 0.15rem 0 0;
+  }
+
+  .ke-slider output {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+  }
+
+  .ke-note {
+    font-size: 0.86rem;
+    color: var(--ink-muted);
+    line-height: 1.55;
+  }
+
+  .ke-note strong {
+    color: var(--ink);
+  }
+
+  @media (max-width: 720px) {
+    .ke-plots,
+    .ke-controls {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<script>
+  (() => {
+    const root = document.getElementById('kernel-explorer');
+    if (!root) return;
+
+    const svgVal = document.getElementById('ke-svg-val');
+    const svgDer = document.getElementById('ke-svg-der');
+    const muEl = document.getElementById('ke-mu') as HTMLInputElement;
+    const sigmaEl = document.getElementById('ke-sigma') as HTMLInputElement;
+    const crepEl = document.getElementById('ke-crep') as HTMLInputElement;
+    const muOut = document.getElementById('ke-mu-val');
+    const sigmaOut = document.getElementById('ke-sigma-val');
+    const crepOut = document.getElementById('ke-crep-val');
+    const noteEl = document.getElementById('ke-note');
+    const tabs = Array.from(root.querySelectorAll('.ke-tab'));
+
+    type KernelKey = 'gaussian' | 'exponential' | 'polynomial' | 'mexican_hat' | 'sigmoid' | 'sinc';
+
+    const META: Record<KernelKey, { name: string; formula: string; note: string }> = {
+      mexican_hat: {
+        name: 'Mexican Hat (Ricker wavelet)',
+        formula: 'K(r) = (1 - t²) exp(-t²/2),  t = (r - μ)/σ  (shader scale ×0.2w)',
+        note: 'Positive central lobe flanked by negative inhibitory troughs. Even before short-range repulsion activates, the negative wings carve natural spacing shells, membranes, and layered 3D organisms.'
+      },
+      gaussian: {
+        name: 'Gaussian (classic Particle Lenia)',
+        formula: 'K(r) = exp(-t²) ≈ (1 + t²/32)⁻³²,  t = (r - μ)/σ  (shader scale ×w)',
+        note: 'The canonical smooth ring kernel from Mordvintsev et al. Computed on the GPU with 5 repeated squarings (fast_exp). Produces smooth spherical blobs, gliders, and cohesive cells.'
+      },
+      sinc: {
+        name: 'Sinc (oscillatory ripples)',
+        formula: 'K(r) = sin(πt) / (πt) for |t| ≤ 4,  t = (r - μ)/σ  (shader scale ×0.5w)',
+        note: 'Alternating positive and negative concentric rings out to ±4σ. Generates banded lattices, nested shells, and pulsating multi-ring aggregates.'
+      },
+      polynomial: {
+        name: 'Polynomial (compact support)',
+        formula: 'K(r) = (1 - t²)² for |t| ≤ 1, else 0  (shader scale ×0.8w)',
+        note: 'Strictly zero beyond μ ± σ with smooth zero derivatives at the boundary. Eliminates long-range tail drift and yields crisp, locally bounded clusters.'
+      },
+      exponential: {
+        name: 'Exponential (Laplacian peak)',
+        formula: 'K(r) = exp(-|t|),  t = (r - μ)/σ  (shader scale ×0.6w)',
+        note: 'Sharp cusp peak at r = μ with heavier tails than a Gaussian. Particles feel a sudden gradient sign reversal across the ring radius.'
+      },
+      sigmoid: {
+        name: 'Sigmoid (monotone threshold)',
+        formula: 'K(r) = 1 / (1 + exp(-(r - μ) / 1.5σ))  (shader scale ×0.6w)',
+        note: 'Smoothly switches from 0 (near) to 1 (far) rather than peaking at a ring. Frequently paired as the growth kernel G in the 56 gallery snapshots to modulate force strength across density regimes.'
+      }
+    };
+
+    function evalKernelNormalized(type: KernelKey, r: number, mu: number, sigma: number): [number, number] {
+      const t = (r - mu) / sigma;
+      switch (type) {
+        case 'gaussian': {
+          let p = 1 + (t * t) / 32;
+          p *= p; p *= p; p *= p; p *= p; p *= p;
+          const y = 1 / p;
+          const dy = (-2 * t * y) / sigma;
+          return [y, dy];
+        }
+        case 'exponential': {
+          const at = Math.abs(t);
+          const y = Math.exp(-at);
+          const sgn = r >= mu ? 1 : -1;
+          const dy = (-sgn * y) / sigma;
+          return [y, dy];
+        }
+        case 'polynomial': {
+          const at = Math.abs(t);
+          if (at > 1) return [0, 0];
+          const u = 1 - t * t;
+          const y = u * u;
+          const dy = (-4 * t * u) / sigma;
+          return [y, dy];
+        }
+        case 'mexican_hat': {
+          const t2 = t * t;
+          const e = Math.exp(-0.5 * t2);
+          const y = (1 - t2) * e;
+          const dy = (-t * (3 - t2) * e) / sigma;
+          return [y, dy];
+        }
+        case 'sigmoid': {
+          const ts = (r - mu) / (1.5 * sigma);
+          const s = 1 / (1 + Math.exp(-ts));
+          const dy = (s * (1 - s)) / (1.5 * sigma);
+          return [s, dy];
+        }
+        case 'sinc': {
+          const at = Math.abs(t);
+          if (at < 1e-6) return [1, 0];
+          if (at > 4) return [0, 0];
+          const pit = Math.PI * t;
+          const y = Math.sin(pit) / pit;
+          const dy = (Math.PI * (Math.cos(pit) * pit - Math.sin(pit))) / (pit * pit * sigma);
+          return [y, dy];
+        }
+      }
+    }
+
+    function evalRepulsion(r: number, crep: number): [number, number] {
+      const t = Math.max(1 - r, 0);
+      return [0.5 * crep * t * t, -crep * t];
+    }
+
+    let activeKernel: KernelKey = 'mexican_hat';
+
+    function renderPlot(
+      svg: Element | null,
+      ptsK: Array<[number, number]>,
+      ptsR: Array<[number, number]>,
+      mu: number,
+      yMin: number,
+      yMax: number,
+      shadeLobes: boolean
+    ) {
+      if (!svg) return;
+      const W = 420;
+      const H = 200;
+      const padL = 36;
+      const padR = 14;
+      const padT = 14;
+      const padB = 26;
+      const pw = W - padL - padR;
+      const ph = H - padT - padB;
+      const rMax = 10;
+
+      const sx = (r: number) => padL + (r / rMax) * pw;
+      const sy = (v: number) => {
+        const clamped = Math.max(yMin, Math.min(yMax, v));
+        return padT + ((yMax - clamped) / (yMax - yMin)) * ph;
+      };
+      const y0 = sy(0);
+
+      const pathOf = (pts: Array<[number, number]>) =>
+        pts.map(([r, v], i) => `${i === 0 ? 'M' : 'L'}${sx(r).toFixed(1)},${sy(v).toFixed(1)}`).join(' ');
+
+      let areaPos = '';
+      let areaNeg = '';
+      if (shadeLobes) {
+        const posPts = ptsK.map(([r, v]) => [r, Math.max(0, v)] as [number, number]);
+        const negPts = ptsK.map(([r, v]) => [r, Math.min(0, v)] as [number, number]);
+        areaPos = `${pathOf(posPts)} L${sx(rMax).toFixed(1)},${y0.toFixed(1)} L${sx(0).toFixed(1)},${y0.toFixed(1)} Z`;
+        areaNeg = `${pathOf(negPts)} L${sx(rMax).toFixed(1)},${y0.toFixed(1)} L${sx(0).toFixed(1)},${y0.toFixed(1)} Z`;
+      }
+
+      const xTicks = [0, 1, 2, 4, 6, 8, 10];
+      const yTicks = [yMin, 0, yMax];
+
+      svg.innerHTML = `
+        <rect x="${padL}" y="${padT}" width="${pw}" height="${ph}" fill="#ffffff" stroke="#e3ded3" />
+        ${xTicks.map((r) => `
+          <line x1="${sx(r).toFixed(1)}" y1="${padT}" x2="${sx(r).toFixed(1)}" y2="${padT + ph}" stroke="${r === 1 ? '#f2c6c2' : '#f1ede4'}" stroke-dasharray="${r === 1 ? '3 3' : ''}" />
+          <text x="${sx(r).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#525b66" font-family="ui-monospace, monospace">${r}</text>
+        `).join('')}
+        ${yTicks.map((v) => `
+          <line x1="${padL}" y1="${sy(v).toFixed(1)}" x2="${padL + pw}" y2="${sy(v).toFixed(1)}" stroke="${v === 0 ? '#cfc8b8' : '#f1ede4'}" />
+          <text x="${padL - 5}" y="${(sy(v) + 3).toFixed(1)}" text-anchor="end" font-size="10" fill="#525b66" font-family="ui-monospace, monospace">${v.toFixed(1)}</text>
+        `).join('')}
+        <line x1="${sx(mu).toFixed(1)}" y1="${padT}" x2="${sx(mu).toFixed(1)}" y2="${padT + ph}" stroke="#1d5b8c" stroke-opacity="0.35" stroke-dasharray="3 3" />
+        <text x="${(sx(mu) + 3).toFixed(1)}" y="${padT + 11}" font-size="9.5" fill="#1d5b8c" font-family="ui-monospace, monospace">μ=${mu.toFixed(1)}</text>
+        ${shadeLobes ? `<path d="${areaPos}" fill="#1d5b8c" fill-opacity="0.11" /><path d="${areaNeg}" fill="#b83227" fill-opacity="0.11" />` : ''}
+        <path d="${pathOf(ptsR)}" fill="none" stroke="#b83227" stroke-width="2" stroke-dasharray="5 3" />
+        <path d="${pathOf(ptsK)}" fill="none" stroke="#1d5b8c" stroke-width="2.2" />
+        <text x="${padL + pw}" y="${H - 8}" text-anchor="end" font-size="9.5" fill="#525b66">distance r</text>
+      `;
+    }
+
+    function update() {
+      const mu = parseFloat(muEl.value);
+      const sigma = parseFloat(sigmaEl.value);
+      const crep = parseFloat(crepEl.value);
+      if (muOut) muOut.textContent = mu.toFixed(1);
+      if (sigmaOut) sigmaOut.textContent = sigma.toFixed(2);
+      if (crepOut) crepOut.textContent = crep.toFixed(2);
+
+      const N = 220;
+      const ptsK: Array<[number, number]> = [];
+      const ptsR: Array<[number, number]> = [];
+      const ptsDK: Array<[number, number]> = [];
+      const ptsDR: Array<[number, number]> = [];
+
+      for (let i = 0; i <= N; i++) {
+        const r = (i / N) * 10;
+        const [k, dk] = evalKernelNormalized(activeKernel, r, mu, sigma);
+        const [rep, drep] = evalRepulsion(r, crep);
+        ptsK.push([r, k]);
+        ptsR.push([r, rep]);
+        ptsDK.push([r, dk]);
+        // Plot -dR/dr (outward repulsive push) so positive = pushes away
+        ptsDR.push([r, -drep]);
+      }
+
+      renderPlot(svgVal, ptsK, ptsR, mu, -0.6, 1.4, true);
+      renderPlot(svgDer, ptsDK, ptsDR, mu, -2.0, 2.5, false);
+
+      const info = META[activeKernel];
+      if (noteEl) {
+        noteEl.innerHTML = `<strong>${info.name}:</strong> <code>${info.formula}</code><br />${info.note}`;
+      }
+    }
+
+    tabs.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-kernel') as KernelKey;
+        if (!key) return;
+        activeKernel = key;
+        tabs.forEach((b) => {
+          const isAct = b === btn;
+          b.classList.toggle('active', isAct);
+          b.setAttribute('aria-selected', String(isAct));
+        });
+        update();
+      });
+    });
+
+    [muEl, sigmaEl, crepEl].forEach((el) => el.addEventListener('input', update));
+    update();
+  })();
+</script>

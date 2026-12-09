@@ -1,0 +1,707 @@
+---
+import fs from 'node:fs';
+import path from 'node:path';
+
+interface SpeciesSummary {
+  color: string;
+  pointCount: number;
+  kName: string;
+  gName: string;
+  mu_k: number;
+  sigma_k: number;
+  w_k: number;
+  mu_g: number;
+  sigma_g: number;
+  c_rep: number;
+}
+
+interface Specimen {
+  id: number;
+  file: string;
+  speciesCount: number;
+  totalParticles: number;
+  kNames: string[];
+  gNames: string[];
+  allKernels: string[];
+  summaryPair: string;
+  species: SpeciesSummary[];
+}
+
+const KERNEL_NAMES: Record<number, string> = {
+  0: 'Gaussian',
+  1: 'Exponential',
+  2: 'Polynomial',
+  3: 'Mexican Hat',
+  4: 'Sigmoid',
+  5: 'Sinc',
+};
+
+function parseParticleLeniaChunk(buf: Buffer): any | null {
+  let off = 8; // skip PNG signature
+  while (off < buf.length - 12) {
+    const length = buf.readUInt32BE(off);
+    const type = buf.toString('ascii', off + 4, off + 8);
+    if (type === 'tEXt') {
+      const chunk = buf.subarray(off + 8, off + 8 + length);
+      const nul = chunk.indexOf(0);
+      if (nul !== -1) {
+        const key = chunk.toString('latin1', 0, nul);
+        if (key === 'ParticleLeniaData') {
+          try {
+            return JSON.parse(chunk.toString('utf8', nul + 1));
+          } catch {
+            return null;
+          }
+        }
+      }
+    }
+    if (type === 'IEND') break;
+    off += 12 + length;
+  }
+  return null;
+}
+
+const imgDir = path.resolve(process.cwd(), 'public/particle-lenia');
+const files = fs
+  .readdirSync(imgDir)
+  .filter((f) => f.endsWith('.png'))
+  .sort();
+
+const specimens: Specimen[] = files.map((file, idx) => {
+  const buf = fs.readFileSync(path.join(imgDir, file));
+  const raw = parseParticleLeniaChunk(buf);
+  const rawSpecies = Array.isArray(raw?.species) ? raw.species : [];
+
+  const species: SpeciesSummary[] = rawSpecies.map((s: any) => {
+    const p = s.params ?? {};
+    return {
+      color: typeof s.color === 'string' ? s.color : '#00ff88',
+      pointCount: Number(s.pointCount ?? 0),
+      kName: KERNEL_NAMES[Number(p.kernel_k_type)] ?? 'Gaussian',
+      gName: KERNEL_NAMES[Number(p.kernel_g_type)] ?? 'Gaussian',
+      mu_k: Number(Number(p.mu_k ?? 0).toFixed(2)),
+      sigma_k: Number(Number(p.sigma_k ?? 0).toFixed(2)),
+      w_k: Number(Number(p.w_k ?? 0).toFixed(3)),
+      mu_g: Number(Number(p.mu_g ?? 0).toFixed(2)),
+      sigma_g: Number(Number(p.sigma_g ?? 0).toFixed(3)),
+      c_rep: Number(Number(p.c_rep ?? 0).toFixed(2)),
+    };
+  });
+
+  const totalParticles = species.reduce((acc, s) => acc + s.pointCount, 0);
+  const kNames = [...new Set(species.map((s) => s.kName))];
+  const gNames = [...new Set(species.map((s) => s.gName))];
+  const allKernels = [...new Set([...kNames, ...gNames])];
+
+  const summaryPair =
+    kNames.length === 1 && gNames.length === 1
+      ? `${kNames[0]} / ${gNames[0]}`
+      : kNames.length === 1
+        ? `${kNames[0]} / Mixed`
+        : 'Mixed kernels';
+
+  return {
+    id: idx + 1,
+    file,
+    speciesCount: species.length,
+    totalParticles,
+    kNames,
+    gNames,
+    allKernels,
+    summaryPair,
+    species,
+  };
+});
+
+const baseUrl = import.meta.env.BASE_URL;
+const kernelFilterList = ['Mexican Hat', 'Gaussian', 'Sinc', 'Polynomial', 'Exponential', 'Sigmoid'];
+---
+
+<div class="sg-wrap" id="specimen-gallery">
+  <div class="sg-toolbar">
+    <div class="sg-filters" role="group" aria-label="Filter specimens by kernel">
+      <button type="button" class="sg-pill active" data-filter-type="all" data-filter-val="all">
+        All <span class="sg-pill-count">{specimens.length}</span>
+      </button>
+      {kernelFilterList.map((k) => {
+        const count = specimens.filter((s) => s.allKernels.includes(k)).length;
+        return (
+          <button type="button" class="sg-pill" data-filter-type="kernel" data-filter-val={k}>
+            {k} <span class="sg-pill-count">{count}</span>
+          </button>
+        );
+      })}
+    </div>
+    <div class="sg-status" id="sg-status">Showing {specimens.length} of {specimens.length} specimens</div>
+  </div>
+
+  <div class="sg-grid" id="sg-grid">
+    {specimens.map((sp, i) => (
+      <figure
+        class="sg-card"
+        data-index={i}
+        data-kernels={sp.allKernels.join('|')}
+        data-species={sp.speciesCount}
+        tabindex="0"
+        role="button"
+        aria-label={`Open specimen ${sp.id}: ${sp.speciesCount} species, ${(sp.totalParticles / 1000).toFixed(0)}k particles, ${sp.summaryPair}`}
+      >
+        <div class="sg-thumb">
+          <img
+            src={`${baseUrl}particle-lenia/${sp.file}`}
+            alt={`Particle Lenia 3D specimen #${sp.id} (${sp.speciesCount} species, ${sp.summaryPair})`}
+            loading="lazy"
+            decoding="async"
+            width="1920"
+            height="1200"
+          />
+        </div>
+        <figcaption class="sg-meta">
+          <div class="sg-meta-top">
+            <span class="sg-id">#{String(sp.id).padStart(2, '0')}</span>
+            <span class="sg-dots" aria-label={`${sp.speciesCount} species`}>
+              {sp.species.map((s) => (
+                <span class="sg-dot" style={`background:${s.color}`} title={`${s.pointCount.toLocaleString()} particles`}></span>
+              ))}
+            </span>
+            <span class="sg-pts">{(sp.totalParticles / 1000).toFixed(0)}k pts</span>
+          </div>
+          <div class="sg-pair">{sp.summaryPair}</div>
+        </figcaption>
+      </figure>
+    ))}
+  </div>
+
+  <!-- Lightbox Modal -->
+  <div id="sg-modal" class="sg-modal" role="dialog" aria-modal="true" aria-labelledby="sg-modal-title" hidden>
+    <div class="sg-modal-shell">
+      <div class="sg-modal-topbar">
+        <div class="sg-modal-heading">
+          <span id="sg-modal-title" class="sg-modal-title">Specimen #01</span>
+          <span id="sg-modal-counter" class="sg-modal-counter">1 / {specimens.length}</span>
+        </div>
+        <div class="sg-modal-actions">
+          <a id="sg-modal-download" class="sg-modal-btn" href="#" download>Download PNG + Recipe</a>
+          <button type="button" id="sg-modal-close" class="sg-modal-close" aria-label="Close modal">&times;</button>
+        </div>
+      </div>
+
+      <div class="sg-modal-stage">
+        <button type="button" id="sg-prev" class="sg-nav sg-prev" aria-label="Previous specimen">&#10094;</button>
+        <img id="sg-modal-img" src="" alt="" />
+        <button type="button" id="sg-next" class="sg-nav sg-next" aria-label="Next specimen">&#10095;</button>
+      </div>
+
+      <div class="sg-modal-info">
+        <div class="sg-modal-summary" id="sg-modal-summary"></div>
+        <div class="sg-param-wrap">
+          <table class="sg-param-table">
+            <thead>
+              <tr>
+                <th>Species</th>
+                <th>Particles</th>
+                <th>Kernel K</th>
+                <th>Growth G</th>
+                <th>&mu;<sub>k</sub> / &sigma;<sub>k</sub> / w<sub>k</sub></th>
+                <th>&mu;<sub>g</sub> / &sigma;<sub>g</sub></th>
+                <th>c<sub>rep</sub></th>
+              </tr>
+            </thead>
+            <tbody id="sg-modal-tbody"></tbody>
+          </table>
+        </div>
+        <p class="sg-recipe-note">
+          Every PNG embeds its full <code>ParticleLeniaData</code> JSON state in a PNG <code>tEXt</code> chunk and can be loaded directly back into the WebGPU simulator.
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .sg-wrap {
+    margin: 1.4rem 0 2rem;
+  }
+
+  .sg-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    margin-bottom: 1.2rem;
+  }
+
+  .sg-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .sg-pill {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 0.78rem;
+    font-weight: 500;
+    padding: 0.3rem 0.68rem;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .sg-pill:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .sg-pill.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+  }
+
+  .sg-pill-count {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    opacity: 0.75;
+  }
+
+  .sg-status {
+    font-size: 0.8rem;
+    color: var(--ink-muted);
+    font-family: var(--mono);
+  }
+
+  .sg-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 1rem;
+  }
+
+  .sg-card {
+    margin: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  }
+
+  .sg-card[hidden] {
+    display: none;
+  }
+
+  .sg-card:hover,
+  .sg-card:focus-visible {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+    box-shadow: 0 8px 20px rgba(20, 24, 29, 0.09);
+    outline: none;
+  }
+
+  .sg-thumb {
+    aspect-ratio: 16 / 10;
+    background: #000000;
+    overflow: hidden;
+  }
+
+  .sg-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.25s ease;
+  }
+
+  .sg-card:hover .sg-thumb img {
+    transform: scale(1.03);
+  }
+
+  .sg-meta {
+    margin: 0;
+    padding: 0.55rem 0.75rem 0.65rem;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .sg-meta-top {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.75rem;
+    color: var(--ink-muted);
+  }
+
+  .sg-id {
+    font-family: var(--mono);
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .sg-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .sg-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, 0.25);
+    display: inline-block;
+  }
+
+  .sg-pts {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+  }
+
+  .sg-pair {
+    margin-top: 0.2rem;
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Lightbox Modal */
+  .sg-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    background: rgba(16, 20, 25, 0.88);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.25rem;
+  }
+
+  .sg-modal[hidden] {
+    display: none;
+  }
+
+  .sg-modal-shell {
+    width: min(1040px, 100%);
+    max-height: 94vh;
+    background: var(--bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  }
+
+  .sg-modal-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 1.1rem;
+    background: #f3efe6;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sg-modal-heading {
+    display: flex;
+    align-items: baseline;
+    gap: 0.65rem;
+  }
+
+  .sg-modal-title {
+    font-family: var(--serif);
+    font-size: 1.12rem;
+    font-weight: 700;
+    color: #14181d;
+  }
+
+  .sg-modal-counter {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+  }
+
+  .sg-modal-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .sg-modal-btn {
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.34rem 0.75rem;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    color: var(--accent) !important;
+    text-decoration: none;
+  }
+
+  .sg-modal-btn:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .sg-modal-close {
+    appearance: none;
+    background: none;
+    border: none;
+    font-size: 1.7rem;
+    line-height: 1;
+    color: var(--ink-muted);
+    cursor: pointer;
+    padding: 0.1rem 0.3rem;
+  }
+
+  .sg-modal-close:hover {
+    color: var(--ink);
+  }
+
+  .sg-modal-stage {
+    position: relative;
+    background: #000000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 260px;
+  }
+
+  .sg-modal-stage img {
+    display: block;
+    max-width: 100%;
+    max-height: 58vh;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+  }
+
+  .sg-nav {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(16, 20, 25, 0.65);
+    color: #ffffff;
+    font-size: 1.6rem;
+    line-height: 1;
+    padding: 0.55rem 0.85rem;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+
+  .sg-nav:hover {
+    background: rgba(29, 91, 140, 0.85);
+  }
+
+  .sg-prev { left: 0.75rem; }
+  .sg-next { right: 0.75rem; }
+
+  .sg-modal-info {
+    padding: 1rem 1.15rem 1.15rem;
+  }
+
+  .sg-modal-summary {
+    font-size: 0.86rem;
+    color: var(--ink);
+    margin-bottom: 0.75rem;
+  }
+
+  .sg-param-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+  }
+
+  .sg-param-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.79rem;
+    font-family: var(--mono);
+  }
+
+  .sg-param-table th,
+  .sg-param-table td {
+    padding: 0.45rem 0.65rem;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .sg-param-table th {
+    font-family: var(--sans);
+    font-size: 0.7rem;
+    background: var(--surface-alt);
+    color: var(--ink-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .sg-param-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .sg-sp-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: var(--sans);
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .sg-recipe-note {
+    margin: 0.7rem 0 0 !important;
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+  }
+
+  @media (max-width: 640px) {
+    .sg-grid {
+      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .sg-modal {
+      padding: 0.5rem;
+    }
+  }
+</style>
+
+<script define:vars={{ specimens, baseUrl }}>
+  (() => {
+    const root = document.getElementById('specimen-gallery');
+    if (!root) return;
+
+    const cards = Array.from(root.querySelectorAll('.sg-card'));
+    const pills = Array.from(root.querySelectorAll('.sg-pill'));
+    const statusEl = document.getElementById('sg-status');
+
+    const modal = document.getElementById('sg-modal');
+    const modalImg = document.getElementById('sg-modal-img');
+    const modalTitle = document.getElementById('sg-modal-title');
+    const modalCounter = document.getElementById('sg-modal-counter');
+    const modalDownload = document.getElementById('sg-modal-download');
+    const modalSummary = document.getElementById('sg-modal-summary');
+    const modalTbody = document.getElementById('sg-modal-tbody');
+    const closeBtn = document.getElementById('sg-modal-close');
+    const prevBtn = document.getElementById('sg-prev');
+    const nextBtn = document.getElementById('sg-next');
+
+    let visibleIndices = specimens.map((_, i) => i);
+    let currentPos = 0;
+
+    function applyFilter(type, val) {
+      visibleIndices = [];
+      cards.forEach((card, i) => {
+        const kernels = (card.getAttribute('data-kernels') || '').split('|');
+        const show = type === 'all' || (type === 'kernel' && kernels.includes(val));
+        card.hidden = !show;
+        if (show) visibleIndices.push(i);
+      });
+      if (statusEl) {
+        statusEl.textContent = `Showing ${visibleIndices.length} of ${specimens.length} specimens`;
+      }
+    }
+
+    pills.forEach((pill) => {
+      pill.addEventListener('click', () => {
+        pills.forEach((p) => p.classList.remove('active'));
+        pill.classList.add('active');
+        applyFilter(pill.getAttribute('data-filter-type'), pill.getAttribute('data-filter-val'));
+      });
+    });
+
+    function renderModal(pos) {
+      if (!visibleIndices.length) return;
+      currentPos = (pos + visibleIndices.length) % visibleIndices.length;
+      const sp = specimens[visibleIndices[currentPos]];
+      const src = `${baseUrl}particle-lenia/${sp.file}`;
+
+      if (modalImg) {
+        modalImg.src = src;
+        modalImg.alt = `Particle Lenia 3D specimen #${sp.id}`;
+      }
+      if (modalTitle) {
+        modalTitle.textContent = `Specimen #${String(sp.id).padStart(2, '0')}`;
+      }
+      if (modalCounter) {
+        modalCounter.textContent = `${currentPos + 1} / ${visibleIndices.length}`;
+      }
+      if (modalDownload) {
+        modalDownload.href = src;
+        modalDownload.download = sp.file;
+      }
+      if (modalSummary) {
+        modalSummary.innerHTML = `<strong>${sp.speciesCount} ${sp.speciesCount === 1 ? 'species' : 'species'}</strong> &middot; <strong>${sp.totalParticles.toLocaleString()}</strong> total 3D particles &middot; ${sp.summaryPair}`;
+      }
+      if (modalTbody) {
+        modalTbody.innerHTML = sp.species
+          .map(
+            (s, idx) => `
+          <tr>
+            <td><span class="sg-sp-label"><span class="sg-dot" style="background:${s.color}"></span>Species ${idx + 1}</span></td>
+            <td>${s.pointCount.toLocaleString()}</td>
+            <td>${s.kName}</td>
+            <td>${s.gName}</td>
+            <td>${s.mu_k} / ${s.sigma_k} / ${s.w_k}</td>
+            <td>${s.mu_g} / ${s.sigma_g}</td>
+            <td>${s.c_rep}</td>
+          </tr>`
+          )
+          .join('');
+      }
+    }
+
+    function openModalByCardIndex(cardIdx) {
+      const pos = visibleIndices.indexOf(cardIdx);
+      renderModal(pos >= 0 ? pos : 0);
+      if (modal) modal.hidden = false;
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeModal() {
+      if (modal) modal.hidden = true;
+      document.body.style.overflow = '';
+    }
+
+    cards.forEach((card, i) => {
+      card.addEventListener('click', () => openModalByCardIndex(i));
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openModalByCardIndex(i);
+        }
+      });
+    });
+
+    closeBtn?.addEventListener('click', closeModal);
+    prevBtn?.addEventListener('click', () => renderModal(currentPos - 1));
+    nextBtn?.addEventListener('click', () => renderModal(currentPos + 1));
+
+    modal?.addEventListener('click', (e) => {
+      if (e.target === modal) closeModal();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (!modal || modal.hidden) return;
+      if (e.key === 'Escape') closeModal();
+      else if (e.key === 'ArrowLeft') renderModal(currentPos - 1);
+      else if (e.key === 'ArrowRight') renderModal(currentPos + 1);
+    });
+  })();
+</script>

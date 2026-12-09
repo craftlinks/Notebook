@@ -1,10 +1,47 @@
 ---
-interface Props {
-  title: string;
-  description?: string;
+interface TocItem {
+  id: string;
+  label: string;
 }
 
-const { title, description = "Interactive tutorials and projects for web technologies, GPU computing, and creative coding." } = Astro.props;
+interface MetaItem {
+  label: string;
+  value: string;
+  href?: string;
+}
+
+interface Props {
+  title?: string;
+  description?: string;
+  heroTitle?: string;
+  heroSubtitle?: string;
+  kicker?: string;
+  meta?: MetaItem[];
+  toc?: TocItem[];
+  frontmatter?: {
+    title?: string;
+    description?: string;
+    heroTitle?: string;
+    heroSubtitle?: string;
+    kicker?: string;
+    meta?: MetaItem[];
+    toc?: TocItem[];
+  };
+}
+
+const fm = Astro.props.frontmatter ?? {};
+const title = Astro.props.title ?? fm.title ?? "CraftLinks Notebook";
+const description =
+  Astro.props.description ??
+  fm.description ??
+  "Interactive tutorials and projects for web technologies, GPU computing, and creative coding.";
+const heroTitle = Astro.props.heroTitle ?? fm.heroTitle;
+const heroSubtitle = Astro.props.heroSubtitle ?? fm.heroSubtitle;
+const kicker = Astro.props.kicker ?? fm.kicker;
+const meta = Astro.props.meta ?? fm.meta ?? [];
+const toc = Astro.props.toc ?? fm.toc ?? [];
+const hasHero = Boolean(heroTitle);
+const hasToc = toc.length > 0;
 ---
 
 <!DOCTYPE html>
@@ -16,430 +53,582 @@ const { title, description = "Interactive tutorials and projects for web technol
     <meta name="generator" content={Astro.generator} />
     <meta name="description" content={description} />
     <title>{title}</title>
-    
-    <!-- MathJax output is SVG and needs no external CSS -->
-    
+
     <style is:global>
+      :root {
+        --bg: #fcfbf8;
+        --surface: #ffffff;
+        --surface-alt: #f5f2eb;
+        --ink: #1d2228;
+        --ink-muted: #525b66;
+        --border: #e3ded3;
+        --border-strong: #cfc8b8;
+        --accent: #1d5b8c;
+        --accent-soft: #f0f6fb;
+        --accent-hover: #b83227;
+        --crimson: #b83227;
+        --crimson-soft: #fdf2f1;
+        --emerald: #1f7a4c;
+        --emerald-soft: #eef8f2;
+        --amber: #b36b00;
+        --amber-soft: #fef8eb;
+        --code-bg: #1c2026;
+        --code-ink: #e7ecf2;
+        --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, Cambria, serif;
+        --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        --mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      * { box-sizing: border-box; }
+
+      html {
+        scroll-behavior: smooth;
+        font-size: 16.5px;
+      }
+
       body {
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        line-height: 1.6;
-        color: #d1d5db; /* slate-300 */
-        background: #111827; /* slate-900 */
-        max-width: 1200px;
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: var(--sans);
+        line-height: 1.72;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      /* Top Navigation Bar */
+      .site-nav {
+        background: #f3efe6;
+        border-bottom: 1px solid var(--border);
+        padding: 0.7rem 1.5rem;
+      }
+
+      .site-nav-inner {
+        max-width: 1120px;
         margin: 0 auto;
-        padding: 2rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        font-size: 0.86rem;
       }
-      
-      h1 {
-        color: #f9fafb; /* gray-50 */
-        border-bottom: 3px solid #3b82f6;
-        padding-bottom: 0.5rem;
+
+      .breadcrumbs {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        color: var(--ink-muted);
       }
-      
-      h2 {
-        color: #e5e7eb;
-        margin-top: 2rem;
-      }
-      
-      a {
-        color: #60a5fa;
+
+      .breadcrumbs a {
+        color: var(--ink);
         text-decoration: none;
+        border-bottom: 1px solid transparent;
+        font-weight: 500;
       }
-      
-      a:hover {
-        text-decoration: underline;
-        color: #3b82f6;
+
+      .breadcrumbs a.brand {
+        font-family: var(--serif);
+        font-size: 1rem;
+        font-weight: 700;
+        letter-spacing: -0.01em;
       }
-      
-      .back-link {
+
+      .breadcrumbs a:hover {
+        color: var(--accent-hover);
+        border-bottom-color: var(--accent-hover);
+      }
+
+      .breadcrumbs .sep {
+        color: var(--border-strong);
+      }
+
+      .nav-ext a {
+        color: var(--ink-muted);
+        text-decoration: none;
+        border-bottom: 1px solid var(--border-strong);
+      }
+
+      .nav-ext a:hover {
+        color: var(--ink);
+        border-bottom-color: var(--ink);
+      }
+
+      /* Hero */
+      .hero {
+        background: linear-gradient(180deg, #f3efe6 0%, var(--bg) 100%);
+        border-bottom: 1px solid var(--border);
+        padding: 3.2rem 1.5rem 2.6rem;
+      }
+
+      .hero-inner {
+        max-width: 880px;
+        margin: 0 auto;
+      }
+
+      .kicker {
         display: inline-block;
-        margin-bottom: 2rem;
-        color: #9ca3af;
-        font-size: 0.9rem;
+        font-size: 0.74rem;
+        font-weight: 700;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--accent);
+        background: var(--accent-soft);
+        border: 1px solid #c5dcf0;
+        padding: 0.22rem 0.65rem;
+        border-radius: 999px;
+        margin-bottom: 0.9rem;
       }
-      
-      .back-link:hover {
-        color: #60a5fa;
+
+      .hero h1 {
+        font-family: var(--serif);
+        font-size: clamp(2rem, 4.2vw, 2.95rem);
+        line-height: 1.15;
+        margin: 0 0 0.95rem;
+        letter-spacing: -0.015em;
+        color: #14181d;
       }
-      
+
+      .hero-subtitle {
+        font-size: 1.12rem;
+        line-height: 1.58;
+        color: var(--ink-muted);
+        max-width: 740px;
+        margin: 0 0 1.35rem;
+      }
+
+      .meta-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem 1.4rem;
+        font-size: 0.85rem;
+        color: var(--ink-muted);
+        border-top: 1px solid var(--border);
+        padding-top: 0.95rem;
+      }
+
+      .meta-bar strong {
+        color: var(--ink);
+        font-weight: 600;
+      }
+
+      /* Page Shell */
+      .page-shell {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 2.4rem 1.5rem 4.5rem;
+      }
+
+      .page-shell.with-toc {
+        display: grid;
+        grid-template-columns: 215px minmax(0, 1fr);
+        gap: 2.8rem;
+        align-items: start;
+      }
+
+      .page-shell.no-toc main {
+        max-width: 780px;
+        margin: 0 auto;
+      }
+
+      /* Sticky Sidebar TOC */
+      .toc {
+        position: sticky;
+        top: 1.5rem;
+        font-size: 0.84rem;
+        border-right: 1px solid var(--border);
+        padding-right: 1.25rem;
+      }
+
+      .toc-title {
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--ink-muted);
+        margin: 0 0 0.75rem;
+      }
+
+      .toc ol {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+      }
+
+      .toc a {
+        color: var(--ink-muted);
+        text-decoration: none;
+        border-bottom: none;
+        display: block;
+        padding: 0.15rem 0;
+        line-height: 1.4;
+        transition: color 0.15s ease;
+      }
+
+      .toc a:hover {
+        color: var(--accent-hover);
+      }
+
+      /* Editorial Prose */
+      main h1 {
+        font-family: var(--serif);
+        font-size: clamp(1.9rem, 3.6vw, 2.5rem);
+        line-height: 1.18;
+        margin: 0 0 1rem;
+        color: #14181d;
+      }
+
+      main h2 {
+        font-family: var(--serif);
+        font-size: 1.65rem;
+        line-height: 1.25;
+        color: #14181d;
+        margin: 2.8rem 0 0.9rem;
+        padding-top: 1.5rem;
+        border-top: 1px solid var(--border);
+        scroll-margin-top: 1.5rem;
+      }
+
+      main > section:first-child h2,
+      main > h2:first-child {
+        margin-top: 0;
+        padding-top: 0;
+        border-top: none;
+      }
+
+      main h3 {
+        font-family: var(--serif);
+        font-size: 1.2rem;
+        line-height: 1.3;
+        color: var(--ink);
+        margin: 1.7rem 0 0.6rem;
+      }
+
+      .sec-num {
+        display: block;
+        font-family: var(--sans);
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--accent);
+        margin-bottom: 0.25rem;
+      }
+
+      main p {
+        margin: 0 0 1.05rem;
+      }
+
+      main ul, main ol {
+        margin: 0 0 1.15rem;
+        padding-left: 1.35rem;
+      }
+
+      main li {
+        margin-bottom: 0.42rem;
+      }
+
+      .meta-bar a,
+      main a,
+      footer a {
+        color: var(--accent);
+        text-decoration: none;
+        border-bottom: 1px solid #b8d0e4;
+        transition: color 0.15s ease, border-color 0.15s ease;
+      }
+
+      .meta-bar a:hover,
+      main a:hover,
+      footer a:hover {
+        color: var(--accent-hover);
+        border-bottom-color: var(--accent-hover);
+      }
+
+      /* Callouts & Cards */
+      .callout {
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--accent);
+        border-radius: 6px;
+        padding: 1rem 1.2rem;
+        margin: 1.4rem 0;
+        font-size: 0.94rem;
+      }
+
+      .callout p:last-child {
+        margin-bottom: 0;
+      }
+
+      .callout-title {
+        font-weight: 700;
+        font-size: 0.84rem;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--accent);
+        margin-bottom: 0.35rem;
+      }
+
+      .stat-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 0.85rem;
+        margin: 1.5rem 0 1.8rem;
+      }
+
+      .stat-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0.95rem 1.05rem;
+      }
+
+      .stat-value {
+        font-family: var(--serif);
+        font-size: 1.45rem;
+        font-weight: 700;
+        color: #14181d;
+        line-height: 1.2;
+      }
+
+      .stat-label {
+        font-size: 0.78rem;
+        color: var(--ink-muted);
+        margin-top: 0.2rem;
+        line-height: 1.35;
+      }
+
+      /* Tables */
+      .table-wrap {
+        overflow-x: auto;
+        margin: 1.35rem 0 1.65rem;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.88rem;
+      }
+
+      th, td {
+        text-align: left;
+        padding: 0.7rem 0.9rem;
+        border-bottom: 1px solid var(--border);
+        vertical-align: top;
+      }
+
+      th {
+        background: var(--surface-alt);
+        font-size: 0.76rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--ink-muted);
+      }
+
+      tbody tr:last-child td {
+        border-bottom: none;
+      }
+
+      /* Code */
       code {
-        background: #374151;
-        padding: 0.2rem 0.4rem;
-        border-radius: 3px;
-        font-family: 'JetBrains Mono', Consolas, monospace;
-        font-size: 0.9em;
-        color: #f9fafb;
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+        padding: 0.1rem 0.35rem;
+        border-radius: 4px;
+        font-family: var(--mono);
+        font-size: 0.86em;
+        color: var(--ink);
       }
-      
+
       pre {
-        background: #1f2937;
-        color: #f9fafb;
-        padding: 1rem;
+        background: var(--code-bg);
+        color: var(--code-ink);
+        padding: 1rem 1.2rem;
         border-radius: 8px;
         overflow-x: auto;
-        margin: 1rem 0;
+        margin: 1.25rem 0;
+        font-size: 0.86rem;
+        line-height: 1.55;
       }
-      
+
       pre code {
         background: none;
+        border: none;
         padding: 0;
         color: inherit;
       }
-      
-      /* Minimal MathJax dark-theme tweak */
+
+      /* Responsive Video Frame */
+      .video-figure {
+        margin: 1.5rem 0 2rem;
+      }
+
+      .video-frame {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        background: #0d1014;
+        border: 1px solid var(--border-strong);
+        border-radius: 10px;
+        overflow: hidden;
+        box-shadow: 0 6px 20px rgba(20, 24, 29, 0.08);
+      }
+
+      .video-frame iframe {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border: 0;
+      }
+
+      figcaption {
+        margin-top: 0.65rem;
+        font-size: 0.84rem;
+        color: var(--ink-muted);
+        line-height: 1.5;
+      }
+
+      /* MathJax SVG Editorial Styling */
       mjx-container {
-        color: #f9fafb;
+        color: var(--ink);
       }
 
       mjx-container[jax="SVG"][display="true"] {
-        background: #1f2937;
-        border: 1px solid #374151;
+        display: block;
+        background: var(--surface);
+        border: 1px solid var(--border);
         border-radius: 8px;
-        padding: 1.5rem;
-        margin: 1rem 0;
+        padding: 1.15rem 1.35rem;
+        margin: 1.25rem 0;
         text-align: center;
-        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+        overflow-x: auto;
+        overflow-y: hidden;
       }
 
-      /* Gallery styles */
-      .gallery {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-        gap: 16px;
-        margin: 2rem 0;
-        padding: 0;
-      }
-      
-      .gallery-item {
-        position: relative;
-        aspect-ratio: 1;
-        overflow: hidden;
-        border-radius: 8px;
-        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-        transition: transform 0.3s ease, box-shadow 0.3s ease;
-        cursor: pointer;
-      }
-      
-      .gallery-item:hover {
-        transform: translateY(-4px);
-        box-shadow: 0 8px 16px rgba(0, 0, 0, 0.2);
-      }
-      
-      .gallery-item img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
-        transition: scale 0.3s ease;
-      }
-      
-      .gallery-item:hover img {
-        scale: 1.05;
-      }
-      
-      /* Modal styles */
-      .modal {
-        display: none;
-        position: fixed;
-        z-index: 1000;
-        left: 0;
-        top: 0;
-        width: 100%;
-        height: 100%;
-        background-color: rgba(0, 0, 0, 0.9);
-        backdrop-filter: blur(5px);
-      }
-      
-      .modal.active {
+      /* Footer */
+      .site-footer {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 1.5rem 1.5rem 3rem;
+        border-top: 1px solid var(--border);
         display: flex;
-        align-items: center;
-        justify-content: center;
-        animation: fadeIn 0.3s ease;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 0.75rem 1.5rem;
+        font-size: 0.85rem;
+        color: var(--ink-muted);
       }
-      
-      .modal-content {
-        position: relative;
-        max-width: 90vw;
-        max-height: 90vh;
-        border-radius: 8px;
-        overflow: hidden;
+
+      .site-footer a {
+        color: var(--ink-muted);
+        border-bottom-color: var(--border-strong);
       }
-      
-      .modal-content img {
-        width: 100%;
-        height: 100%;
-        object-fit: contain;
+
+      .site-footer a:hover {
+        color: var(--ink);
+        border-bottom-color: var(--ink);
       }
-      
-      .close {
-        position: absolute;
-        top: 15px;
-        right: 25px;
-        color: white;
-        font-size: 35px;
-        font-weight: bold;
-        cursor: pointer;
-        z-index: 1001;
-        text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
-        transition: opacity 0.3s ease;
-      }
-      
-      .close:hover {
-        opacity: 0.7;
-      }
-      
-      @keyframes fadeIn {
-        from { opacity: 0; }
-        to { opacity: 1; }
-      }
-      
-      /* Mobile responsive */
-      @media (max-width: 768px) {
-        .gallery {
-          grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-          gap: 12px;
+
+      @media (max-width: 920px) {
+        .page-shell.with-toc {
+          grid-template-columns: 1fr;
+          gap: 1.5rem;
         }
-        
-        .modal-content {
-          max-width: 95vw;
-          max-height: 95vh;
+
+        .toc {
+          position: static;
+          border-right: none;
+          border-bottom: 1px solid var(--border);
+          padding-right: 0;
+          padding-bottom: 1.1rem;
         }
-        
-        .close {
-          font-size: 30px;
-          top: 10px;
-          right: 15px;
-        }
-      }
-      
-      @media (max-width: 480px) {
-        .gallery {
-          grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-          gap: 8px;
+
+        .toc ol {
+          flex-direction: row;
+          flex-wrap: wrap;
+          gap: 0.35rem 1.1rem;
         }
       }
 
-      /* Navigation arrows */
-      .nav {
-        position: absolute;
-        top: 50%;
-        transform: translateY(-50%);
-        color: #ffffff;
-        font-size: 50px;
-        font-weight: bold;
-        cursor: pointer;
-        user-select: none;
-        z-index: 1001;
-        padding: 4px 10px;
-        background: rgba(0, 0, 0, 0.3);
-        border-radius: 4px;
-        transition: background 0.3s ease;
-      }
+      @media (max-width: 600px) {
+        .hero {
+          padding: 2.2rem 1.1rem 1.9rem;
+        }
 
-      .nav:hover {
-        background: rgba(0, 0, 0, 0.5);
-      }
-
-      .nav.prev {
-        left: 10px;
-      }
-
-      .nav.next {
-        right: 10px;
+        .page-shell {
+          padding: 1.6rem 1.1rem 3.5rem;
+        }
       }
     </style>
   </head>
   <body>
-    <nav>
-      <a href={import.meta.env.BASE_URL} class="back-link">← Back to Notebook</a>
+    <nav class="site-nav" aria-label="Breadcrumb">
+      <div class="site-nav-inner">
+        <div class="breadcrumbs">
+          <a href="https://www.craftlinks.art/" class="brand">CraftLinks</a>
+          <span class="sep">/</span>
+          <a href={import.meta.env.BASE_URL}>Notebook</a>
+        </div>
+        <div class="nav-ext">
+          <a href="https://github.com/craftlinks/Notebook">GitHub</a>
+        </div>
+      </div>
     </nav>
-    
-    <script define:vars={{ baseUrl: import.meta.env.BASE_URL }}>
-      // Gallery images - all the particle lenia snapshots
-      const galleryImages = [
-        'gpu-particle-lenia-1751396547627.png',
-        'gpu-particle-lenia-1751396613349.png',
-        'gpu-particle-lenia-1751396647370.png',
-        'gpu-particle-lenia-1751396687487.png',
-        'gpu-particle-lenia-1751396792818.png',
-        'gpu-particle-lenia-1751396825053.png',
-        'gpu-particle-lenia-1751396859741.png',
-        'gpu-particle-lenia-1751396885309.png',
-        'gpu-particle-lenia-1751396907344.png',
-        'gpu-particle-lenia-1751396926364.png',
-        'gpu-particle-lenia-1751396951579.png',
-        'gpu-particle-lenia-1751397005347.png',
-        'gpu-particle-lenia-1751397044040.png',
-        'gpu-particle-lenia-1751397103305.png',
-        'gpu-particle-lenia-1751397128213.png',
-        'gpu-particle-lenia-1751397155175.png',
-        'gpu-particle-lenia-1751397166028.png',
-        'gpu-particle-lenia-1751397222258.png',
-        'gpu-particle-lenia-1751397251506.png',
-        'gpu-particle-lenia-1751397274073.png',
-        'gpu-particle-lenia-1751397329349.png',
-        'gpu-particle-lenia-1751397369384.png',
-        'gpu-particle-lenia-1751397381422.png',
-        'gpu-particle-lenia-1751397388503.png',
-        'gpu-particle-lenia-1751397400966.png',
-        'gpu-particle-lenia-1751397409644.png',
-        'gpu-particle-lenia-1751397418322.png',
-        'gpu-particle-lenia-1751397426739.png',
-        'gpu-particle-lenia-1751397435026.png',
-        'gpu-particle-lenia-1751397444512.png',
-        'gpu-particle-lenia-1751397459055.png',
-        'gpu-particle-lenia-1751397527357.png',
-        'gpu-particle-lenia-1751397590560.png',
-        'gpu-particle-lenia-1751397684190.png',
-        'gpu-particle-lenia-1751397794650.png',
-        'gpu-particle-lenia-1751397837378.png',
-        'gpu-particle-lenia-1751397972194.png',
-        'gpu-particle-lenia-1751398012291.png',
-        'gpu-particle-lenia-1751398068983.png',
-        'gpu-particle-lenia-1751398085266.png',
-        'gpu-particle-lenia-1751398103304.png',
-        'gpu-particle-lenia-1751398172208.png',
-        'gpu-particle-lenia-1751398191845.png',
-        'gpu-particle-lenia-1751398207752.png',
-        'gpu-particle-lenia-1751398225902.png',
-        'gpu-particle-lenia-1751398273279.png',
-        'gpu-particle-lenia-1751398286960.png',
-        'gpu-particle-lenia-1751398312377.png',
-        'gpu-particle-lenia-1751398385475.png',
-        'gpu-particle-lenia-1751398424954.png',
-        'gpu-particle-lenia-1751398456432.png',
-        'gpu-particle-lenia-1751398521256.png',
-        'gpu-particle-lenia-1751398542519.png',
-        'gpu-particle-lenia-1751398558403.png',
-        'gpu-particle-lenia-1751398585227.png',
-        'gpu-particle-lenia-1751398653406.png'
-      ];
 
-      // Current index of the image being shown in the modal
-      let currentIndex = 0;
+    {hasHero && (
+      <header class="hero">
+        <div class="hero-inner">
+          {kicker && <span class="kicker">{kicker}</span>}
+          <h1>{heroTitle}</h1>
+          {heroSubtitle && <p class="hero-subtitle">{heroSubtitle}</p>}
+          {meta.length > 0 && (
+            <div class="meta-bar">
+              {meta.map((item) => (
+                <span>
+                  <strong>{item.label}:</strong>{' '}
+                  {item.href ? (
+                    <a href={item.href} target="_blank" rel="noopener">{item.value}</a>
+                  ) : (
+                    item.value
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </header>
+    )}
 
-      /**
-       * Update modal image to the image at the given index and wrap around.
-       * @param {number} index - Desired image index.
-       */
-      function showImage(index) {
-        const modalImage = document.getElementById('modalImage');
-        if (!modalImage) return;
+    <div class:list={["page-shell", hasToc ? "with-toc" : "no-toc"]}>
+      {hasToc && (
+        <nav class="toc" aria-label="Table of contents">
+          <p class="toc-title">Contents</p>
+          <ol>
+            {toc.map((item) => (
+              <li><a href={`#${item.id}`}>{item.label}</a></li>
+            ))}
+          </ol>
+        </nav>
+      )}
 
-        const total = galleryImages.length;
-        currentIndex = (index + total) % total; // wrap-around behaviour
-        modalImage.src = baseUrl + `particle-lenia/${galleryImages[currentIndex]}`;
-        modalImage.alt = `Particle Lenia Experiment ${currentIndex + 1}`;
-      }
+      <main>
+        <slot />
+      </main>
+    </div>
 
-      // Function to create gallery items
-      function createGallery() {
-        const gallery = document.getElementById('particle-gallery');
-        if (!gallery) return; // Guard clause for pages without gallery
-        
-        galleryImages.forEach((imageName, index) => {
-          const item = document.createElement('div');
-          item.className = 'gallery-item';
-          
-          const img = document.createElement('img');
-          img.src = baseUrl + `particle-lenia/${imageName}`;
-          img.alt = `Particle Lenia Experiment ${index + 1}`;
-          img.loading = 'lazy'; // Lazy loading for better performance
-          
-          // Add click event for modal
-          item.addEventListener('click', () => openModal(index));
-          
-          item.appendChild(img);
-          gallery.appendChild(item);
-        });
-      }
-
-      // Modal functionality
-      function openModal(index) {
-        const modal = document.getElementById('modal');
-        if (!modal) return;
-
-        showImage(index);
-        modal.classList.add('active');
-        
-        // Prevent body scroll when modal is open
-        document.body.style.overflow = 'hidden';
-      }
-
-      function closeModal() {
-        const modal = document.getElementById('modal');
-        if (!modal) return;
-        
-        modal.classList.remove('active');
-        
-        // Restore body scroll
-        document.body.style.overflow = 'auto';
-      }
-
-      function nextImage() {
-        showImage(currentIndex + 1);
-      }
-
-      function prevImage() {
-        showImage(currentIndex - 1);
-      }
-
-      // Event listeners
-      document.addEventListener('DOMContentLoaded', () => {
-        createGallery();
-        
-        // Close modal events
-        const closeBtn = document.getElementById('closeModal');
-        const modal = document.getElementById('modal');
-        
-        if (closeBtn) {
-          closeBtn.addEventListener('click', closeModal);
-        }
-        
-        if (modal) {
-          modal.addEventListener('click', (e) => {
-            if (e.target.id === 'modal') {
-              closeModal();
-            }
-          });
-        }
-        
-        // Close modal with Escape key
-        document.addEventListener('keydown', (e) => {
-          if (e.key === 'Escape') {
-            closeModal();
-          } else if (e.key === 'ArrowLeft') {
-            prevImage();
-          } else if (e.key === 'ArrowRight') {
-            nextImage();
-          }
-        });
-
-        // Navigation buttons
-        const prevBtn = document.getElementById('prevModal');
-        const nextBtn = document.getElementById('nextModal');
-
-        if (prevBtn) {
-          prevBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            prevImage();
-          });
-        }
-
-        if (nextBtn) {
-          nextBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            nextImage();
-          });
-        }
-      });
-    </script>
-    
-    <main>
-      <slot />
-    </main>
-
-    <footer style="margin-top: 4rem; padding-top: 2rem; border-top: 1px solid #374151; text-align: center; color: #9ca3af;">
-      <p>&copy; 2025 CraftLife's Notebook.</p>
+    <footer class="site-footer">
+      <span>CraftLinks &mdash; GPU Computing &amp; Artificial Life Notes</span>
+      <span>
+        <a href="https://www.craftlinks.art/">Home</a> &middot;
+        <a href={import.meta.env.BASE_URL}>Notebook</a> &middot;
+        <a href="https://github.com/craftlinks">github.com/craftlinks</a>
+      </span>
     </footer>
   </body>
-</html> 
+</html>

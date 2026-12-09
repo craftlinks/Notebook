@@ -37,8 +37,6 @@ export default defineConfig({
   
   // Build configuration
   build: {
-    // Don't inline assets by default for better caching
-    assetsPrefix: '/',
     format: 'directory'
   }
 });
