@@ -50,21 +50,39 @@ const hasToc = toc.length > 0;
     <meta charset="utf-8" />
     <link rel="icon" type="image/svg+xml" href={import.meta.env.BASE_URL + 'alabs.svg'} />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="generator" content={Astro.generator} />
     <meta name="description" content={description} />
     <title>{title}</title>
 
+    <script is:inline>
+      (function () {
+        try {
+          var t = localStorage.getItem('craftlinks-theme');
+          if (t === 'dark' || t === 'light') {
+            document.documentElement.setAttribute('data-theme', t);
+          } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+            document.documentElement.setAttribute('data-theme', 'dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+
     <style is:global>
       :root {
         --bg: #fcfbf8;
+        --nav-bg: #f3efe6;
         --surface: #ffffff;
         --surface-alt: #f5f2eb;
         --ink: #1d2228;
+        --ink-strong: #14181d;
         --ink-muted: #525b66;
         --border: #e3ded3;
         --border-strong: #cfc8b8;
         --accent: #1d5b8c;
         --accent-soft: #f0f6fb;
+        --accent-border: #c5dcf0;
+        --accent-underline: #b8d0e4;
         --accent-hover: #b83227;
         --crimson: #b83227;
         --crimson-soft: #fdf2f1;
@@ -77,6 +95,58 @@ const hasToc = toc.length > 0;
         --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, Cambria, serif;
         --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
         --mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --bg: #15171a;
+          --nav-bg: #1a1d21;
+          --surface: #1d2025;
+          --surface-alt: #24282f;
+          --ink: #e6e2d8;
+          --ink-strong: #f3efe6;
+          --ink-muted: #9aa2ad;
+          --border: #2c313a;
+          --border-strong: #3d4450;
+          --accent: #6db3e8;
+          --accent-soft: #1b2836;
+          --accent-border: #2e4c66;
+          --accent-underline: #355876;
+          --accent-hover: #e2786f;
+          --crimson: #e2786f;
+          --crimson-soft: #2e1d1d;
+          --emerald: #52c184;
+          --emerald-soft: #182b22;
+          --amber: #e2a447;
+          --amber-soft: #2d2416;
+          --code-bg: #101215;
+          --code-ink: #e7ecf2;
+        }
+      }
+
+      :root[data-theme="dark"] {
+        --bg: #15171a;
+        --nav-bg: #1a1d21;
+        --surface: #1d2025;
+        --surface-alt: #24282f;
+        --ink: #e6e2d8;
+        --ink-strong: #f3efe6;
+        --ink-muted: #9aa2ad;
+        --border: #2c313a;
+        --border-strong: #3d4450;
+        --accent: #6db3e8;
+        --accent-soft: #1b2836;
+        --accent-border: #2e4c66;
+        --accent-underline: #355876;
+        --accent-hover: #e2786f;
+        --crimson: #e2786f;
+        --crimson-soft: #2e1d1d;
+        --emerald: #52c184;
+        --emerald-soft: #182b22;
+        --amber: #e2a447;
+        --amber-soft: #2d2416;
+        --code-bg: #101215;
+        --code-ink: #e7ecf2;
       }
 
       * { box-sizing: border-box; }
@@ -97,7 +167,7 @@ const hasToc = toc.length > 0;
 
       /* Top Navigation Bar */
       .site-nav {
-        background: #f3efe6;
+        background: var(--nav-bg);
         border-bottom: 1px solid var(--border);
         padding: 0.7rem 1.5rem;
       }
@@ -166,6 +236,12 @@ const hasToc = toc.length > 0;
         color: var(--border-strong);
       }
 
+      .nav-ext {
+        display: flex;
+        align-items: center;
+        gap: 0.9rem;
+      }
+
       .nav-ext a {
         color: var(--ink-muted);
         text-decoration: none;
@@ -177,9 +253,42 @@ const hasToc = toc.length > 0;
         border-bottom-color: var(--ink);
       }
 
+      .theme-toggle {
+        appearance: none;
+        background: var(--surface-alt);
+        border: 1px solid var(--border);
+        color: var(--ink-muted);
+        border-radius: 999px;
+        padding: 0.26rem 0.6rem;
+        font-family: var(--sans);
+        font-size: 0.74rem;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.32rem;
+        cursor: pointer;
+        transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+      }
+
+      .theme-toggle:hover {
+        color: var(--ink);
+        border-color: var(--border-strong);
+      }
+
+      .theme-toggle svg {
+        width: 13px;
+        height: 13px;
+        display: block;
+      }
+
+      .theme-toggle .icon-sun { display: none; }
+      .theme-toggle .icon-moon { display: block; }
+      :root[data-theme="dark"] .theme-toggle .icon-sun { display: block; }
+      :root[data-theme="dark"] .theme-toggle .icon-moon { display: none; }
+
       /* Hero */
       .hero {
-        background: linear-gradient(180deg, #f3efe6 0%, var(--bg) 100%);
+        background: linear-gradient(180deg, var(--nav-bg) 0%, var(--bg) 100%);
         border-bottom: 1px solid var(--border);
         padding: 3.2rem 1.5rem 2.6rem;
       }
@@ -197,7 +306,7 @@ const hasToc = toc.length > 0;
         text-transform: uppercase;
         color: var(--accent);
         background: var(--accent-soft);
-        border: 1px solid #c5dcf0;
+        border: 1px solid var(--accent-border);
         padding: 0.22rem 0.65rem;
         border-radius: 999px;
         margin-bottom: 0.9rem;
@@ -209,7 +318,7 @@ const hasToc = toc.length > 0;
         line-height: 1.15;
         margin: 0 0 0.95rem;
         letter-spacing: -0.015em;
-        color: #14181d;
+        color: var(--ink-strong);
       }
 
       .hero-subtitle {
@@ -301,14 +410,14 @@ const hasToc = toc.length > 0;
         font-size: clamp(1.9rem, 3.6vw, 2.5rem);
         line-height: 1.18;
         margin: 0 0 1rem;
-        color: #14181d;
+        color: var(--ink-strong);
       }
 
       main h2 {
         font-family: var(--serif);
         font-size: 1.65rem;
         line-height: 1.25;
-        color: #14181d;
+        color: var(--ink-strong);
         margin: 2.8rem 0 0.9rem;
         padding-top: 1.5rem;
         border-top: 1px solid var(--border);
@@ -359,7 +468,7 @@ const hasToc = toc.length > 0;
       footer a {
         color: var(--accent);
         text-decoration: none;
-        border-bottom: 1px solid #b8d0e4;
+        border-bottom: 1px solid var(--accent-underline);
         transition: color 0.15s ease, border-color 0.15s ease;
       }
 
@@ -575,6 +684,16 @@ const hasToc = toc.length > 0;
         </div>
         <div class="nav-ext">
           <a href="https://github.com/craftlinks/Notebook">GitHub</a>
+          <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle color theme" title="Toggle light/dark theme">
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+            <span id="theme-label">Theme</span>
+          </button>
         </div>
       </div>
     </nav>
@@ -631,5 +750,28 @@ const hasToc = toc.length > 0;
         <a href="https://github.com/craftlinks">github.com/craftlinks</a>
       </span>
     </footer>
+
+    <script is:inline>
+      (function () {
+        var btn = document.getElementById('theme-toggle');
+        var label = document.getElementById('theme-label');
+        function isDark() {
+          return document.documentElement.getAttribute('data-theme') === 'dark';
+        }
+        function sync() {
+          if (label) label.textContent = isDark() ? 'Light' : 'Dark';
+        }
+        sync();
+        if (btn) {
+          btn.addEventListener('click', function () {
+            var next = isDark() ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', next);
+            try { localStorage.setItem('craftlinks-theme', next); } catch (e) {}
+            sync();
+            window.dispatchEvent(new CustomEvent('craftlinks-theme-change', { detail: { theme: next } }));
+          });
+        }
+      })();
+    </script>
   </body>
 </html>
