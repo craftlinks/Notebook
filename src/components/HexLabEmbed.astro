@@ -3,13 +3,14 @@ const base = import.meta.env.BASE_URL;
 const appUrl = `${base}hexgrid/app/index.html`;
 
 const quickPresets = [
-  { id: 'young-1984-v3', label: 'Young (1984) Labyrinth' },
-  { id: 'ishida-2020-default', label: 'Ishida (2020) Morphogenesis' },
-  { id: 'another-lenia', label: 'Hex Ring-Lenia' },
-  { id: 'smooth-hex-lenia', label: 'Smooth Gaussian Lenia' },
-  { id: 'rgb-ca', label: 'RGB Hex Mandala' },
-  { id: 'first-ca', label: 'First Hex CA' },
+  { id: 'ishida-embryo-bloom', label: 'Hex Embryo Bloom' },
+  { id: 'hex-comet-gliders', label: 'Comet Gliders' },
+  { id: 'young-gradient', label: 'Spatial Coat Gradient' },
+  { id: 'young-coupled-waves', label: 'Coupled Turing Waves' },
+  { id: 'lenia-orbium', label: 'Hex-Orbium Rings' },
+  { id: 'incredible-ca', label: '2-Ring Chromatic Tracks' },
 ];
+const defaultPreset = quickPresets[0].id;
 ---
 
 <div class="hex-lab-widget" id="hex-lab-widget" data-app-url={appUrl}>
@@ -28,7 +29,7 @@ const quickPresets = [
     <a
       id="hex-lab-fullscreen"
       class="hex-open-btn"
-      href={`${appUrl}?preset=young-1984-v3`}
+      href={`${appUrl}?preset=${defaultPreset}`}
       target="_blank"
       rel="noopener"
     >
@@ -39,7 +40,7 @@ const quickPresets = [
   <div class="hex-lab-frame">
     <iframe
       id="hex-lab-iframe"
-      src={`${appUrl}?preset=young-1984-v3`}
+      src={`${appUrl}?preset=${defaultPreset}`}
       title="HexGrid live WebGPU morphogenesis lab"
       loading="lazy"
     ></iframe>
