@@ -1,0 +1,296 @@
+---
+/**
+ * Two-panel GPU compute diagram for Shared-Memory Halo Tiling (hex_ca.wgsl):
+ *   Left:  28x28 workgroup SRAM tile = 8x8 active thread core + 10-cell toroidal halo (12.25 KB < 16 KB)
+ *   Right: 3-stage cooperative execution (Cooperative Load -> workgroupBarrier -> On-Chip Axial Sum)
+ */
+---
+
+<figure class="gpu-fig" id="hex-halo-diagram">
+  <div class="gpu-grid">
+    {/* Panel 1: 28x28 Tile Geometry */}
+    <div class="gpu-panel">
+      <div class="gpu-cap">1. 28 &times; 28 Workgroup Tile in On-Chip SRAM</div>
+      <svg viewBox="0 0 280 232" role="img" aria-label="28 by 28 shared-memory tile showing an 8 by 8 workgroup core surrounded by a 10-cell halo ring">
+        {/* Outer 28x28 tile (168x168 px: 6px per cell, centered at x=56..224, y=22..190) */}
+        <rect x="56" y="22" width="168" height="168" rx="4" class="tile-halo" />
+
+        {/* Subtle 28x28 grid lines (every 4 cells = 24px) */}
+        {[1, 2, 3, 4, 5, 6].map((i) => (
+          <g>
+            <line x1={56 + i * 24} y1="22" x2={56 + i * 24} y2="190" class="tile-grid" />
+            <line x1="56" y1={22 + i * 24} x2="224" y2={22 + i * 24} class="tile-grid" />
+          </g>
+        ))}
+
+        {/* Inner 8x8 workgroup core: offset by 10 cells (60px) -> x=116..164 (48px), y=82..130 (48px) */}
+        <rect x="116" y="82" width="48" height="48" rx="2" class="tile-core" />
+
+        {/* Highlighted radius-10 neighborhood centered on top-left corner thread of 8x8 core (x=119, y=85):
+            extends 10 cells (60px) in every direction -> x=59..179, y=25..145 */}
+        <rect x="59" y="25" width="120" height="120" rx="18" class="nbr-footprint" />
+        <rect x="116" y="82" width="6" height="6" class="corner-thread" />
+
+        {/* Halo thickness dimension arrow on left (x=56..116 at y=106) */}
+        <line x1="58" y1="158" x2="114" y2="158" class="dim-line" />
+        <line x1="58" y1="154" x2="58" y2="162" class="dim-line" />
+        <line x1="114" y1="154" x2="114" y2="162" class="dim-line" />
+        <text x="86" y="170" text-anchor="middle" class="dim-txt">halo = 10</text>
+
+        {/* Core label */}
+        <text x="140" y="104" text-anchor="middle" class="core-txt">8 &times; 8</text>
+        <text x="140" y="116" text-anchor="middle" class="core-sub">64 threads</text>
+
+        {/* Corner thread stencil callout */}
+        <text x="192" y="42" text-anchor="start" class="foot-accent">r &le; 10 stencil</text>
+        <text x="192" y="53" text-anchor="start" class="foot-muted">(330 cells)</text>
+
+        {/* Outer dimension bracket */}
+        <text x="140" y="15" text-anchor="middle" class="lbl-strong">28 &times; 28 = 784 cells (12.25 KB &lt; 16 KB limit)</text>
+
+        {/* Footer comparison */}
+        <text x="140" y="208" text-anchor="middle" class="lbl-em">8&times;8 workgroup &rarr; 12.25 KB SRAM (baseline safe)</text>
+        <text x="140" y="222" text-anchor="middle" class="lbl-cr">16&times;16 workgroup &rarr; 36&times;36 = 20.7 KB (exceeds 16 KB)</text>
+      </svg>
+    </div>
+
+    {/* Panel 2: 3-Stage Cooperative Execution */}
+    <div class="gpu-panel">
+      <div class="gpu-cap">2. Cooperative Load &rarr; Barrier &rarr; On-Chip Sum</div>
+      <svg viewBox="0 0 300 232" role="img" aria-label="Three-stage GPU workgroup pipeline: cooperative VRAM load, workgroupBarrier sync, and fast on-chip SRAM ring summation">
+        {/* Stage 1 Box */}
+        <rect x="10" y="14" width="280" height="54" rx="7" class="stage-box stage-vram" />
+        <text x="20" y="31" class="stage-title stage-t-accent">Stage 1 &middot; Cooperative Load (VRAM &rarr; SRAM)</text>
+        <text x="20" y="45" class="stage-body">64 threads stride 784 slots (i += 64): ~12.25 reads each</text>
+        <text x="20" y="58" class="stage-mono">tile[i] = current_colors[wrap(origin + tx, ty)]</text>
+
+        {/* Arrow 1->2 */}
+        <line x1="150" y1="68" x2="150" y2="83" class="flow-line" />
+        <polygon points="150,86 146,79 154,79" class="flow-head" />
+
+        {/* Stage 2 Barrier Strip */}
+        <rect x="24" y="86" width="252" height="28" rx="6" class="barrier-box" />
+        <text x="150" y="103.5" text-anchor="middle" class="barrier-txt">workgroupBarrier() &mdash; all 64 threads sync</text>
+
+        {/* Arrow 2->3 */}
+        <line x1="150" y1="114" x2="150" y2="129" class="flow-line" />
+        <polygon points="150,132 146,125 154,125" class="flow-head" />
+
+        {/* Stage 3 Box */}
+        <rect x="10" y="132" width="280" height="62" rx="7" class="stage-box stage-sram" />
+        <text x="20" y="149" class="stage-title stage-t-em">Stage 3 &middot; Fast Axial Sum (On-Chip SRAM Only)</text>
+        <text x="20" y="163" class="stage-body">Each thread reads 330 neighbors from tile[] (~20 cycles)</text>
+        <text x="20" y="176" class="stage-body">Sums inner &amp; outer rings in 1 pass &rarr; 1 global write:</text>
+        <text x="20" y="188" class="stage-mono">next_colors[out_idx] = vec4f(next_rgb, next_a)</text>
+
+        {/* Payoff callout */}
+        <text x="150" y="212" text-anchor="middle" class="lbl-strong">330 VRAM reads/cell &rarr; ~12.25 VRAM reads/cell</text>
+        <text x="150" y="225" text-anchor="middle" class="lbl-em">~27&times; global memory bandwidth reduction</text>
+      </svg>
+    </div>
+  </div>
+
+  <figcaption>
+    <strong>Why halo tiling wins on wide stencils:</strong> Adjacent threads share almost the exact same 330-cell neighborhood.
+    Instead of each thread walking global VRAM independently, all 64 threads in an <code>8 &times; 8</code> workgroup preload one shared <code>28 &times; 28</code> SRAM tile (12.25&nbsp;KB, safely below WebGPU&rsquo;s 16&nbsp;KB baseline limit), synchronize once with <code>workgroupBarrier()</code>, and sum all 330 neighbors entirely on-chip.
+  </figcaption>
+</figure>
+
+<style>
+  .gpu-fig {
+    margin: 1.35rem 0 1.7rem;
+  }
+
+  .gpu-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.9rem;
+  }
+
+  .gpu-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.82rem 0.88rem 0.72rem;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .gpu-cap {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--ink-muted);
+    margin-bottom: 0.4rem;
+  }
+
+  .gpu-panel svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .tile-halo {
+    fill: color-mix(in srgb, var(--accent) 9%, transparent);
+    stroke: color-mix(in srgb, var(--accent) 55%, transparent);
+    stroke-width: 1.5;
+  }
+
+  .tile-grid {
+    stroke: color-mix(in srgb, var(--ink-muted) 18%, transparent);
+    stroke-width: 0.8;
+  }
+
+  .tile-core {
+    fill: color-mix(in srgb, var(--emerald) 24%, transparent);
+    stroke: var(--emerald);
+    stroke-width: 1.8;
+  }
+
+  .nbr-footprint {
+    fill: none;
+    stroke: var(--crimson);
+    stroke-width: 1.4;
+    stroke-dasharray: 4 3;
+  }
+
+  .corner-thread {
+    fill: var(--crimson);
+  }
+
+  .dim-line {
+    stroke: var(--ink-muted);
+    stroke-width: 1.1;
+  }
+
+  .dim-txt {
+    font-family: var(--mono);
+    font-size: 8.5px;
+    font-weight: 600;
+    fill: var(--ink-muted);
+  }
+
+  .core-txt {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    fill: var(--emerald);
+  }
+
+  .core-sub {
+    font-family: var(--sans);
+    font-size: 8.2px;
+    font-weight: 600;
+    fill: var(--ink-strong);
+  }
+
+  .foot-accent {
+    font-family: var(--mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    fill: var(--crimson);
+  }
+
+  .foot-muted {
+    font-family: var(--sans);
+    font-size: 8.2px;
+    fill: var(--ink-muted);
+  }
+
+  .stage-box {
+    stroke-width: 1.25;
+  }
+
+  .stage-vram {
+    fill: color-mix(in srgb, var(--accent) 8%, transparent);
+    stroke: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+
+  .stage-sram {
+    fill: color-mix(in srgb, var(--emerald) 8%, transparent);
+    stroke: color-mix(in srgb, var(--emerald) 48%, transparent);
+  }
+
+  .stage-title {
+    font-family: var(--sans);
+    font-size: 9.8px;
+    font-weight: 700;
+  }
+
+  .stage-t-accent {
+    fill: var(--accent);
+  }
+
+  .stage-t-em {
+    fill: var(--emerald);
+  }
+
+  .stage-body {
+    font-family: var(--sans);
+    font-size: 8.7px;
+    fill: var(--ink-muted);
+  }
+
+  .stage-mono {
+    font-family: var(--mono);
+    font-size: 8px;
+    font-weight: 600;
+    fill: var(--ink-strong);
+  }
+
+  .barrier-box {
+    fill: color-mix(in srgb, var(--crimson) 13%, transparent);
+    stroke: color-mix(in srgb, var(--crimson) 60%, transparent);
+    stroke-width: 1.3;
+  }
+
+  .barrier-txt {
+    font-family: var(--mono);
+    font-size: 9px;
+    font-weight: 700;
+    fill: var(--crimson);
+  }
+
+  .flow-line {
+    stroke: var(--ink-muted);
+    stroke-width: 1.4;
+  }
+
+  .flow-head {
+    fill: var(--ink-muted);
+  }
+
+  .lbl-strong {
+    font-family: var(--sans);
+    font-size: 9.5px;
+    font-weight: 700;
+    fill: var(--ink-strong);
+  }
+
+  .lbl-em {
+    font-family: var(--mono);
+    font-size: 9px;
+    font-weight: 700;
+    fill: var(--emerald);
+  }
+
+  .lbl-cr {
+    font-family: var(--mono);
+    font-size: 8.5px;
+    fill: var(--crimson);
+  }
+
+  .gpu-fig figcaption {
+    margin-top: 0.7rem;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: var(--ink-muted);
+  }
+
+  @media (max-width: 780px) {
+    .gpu-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

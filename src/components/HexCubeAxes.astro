@@ -1,0 +1,186 @@
+---
+/**
+ * Two-panel explanatory SVG:
+ *   Left:  3D unit-cube slice on the plane q + r + s = 0 (why 2D hexes have 3 axes)
+ *   Right: The 6 unit step vectors around (0, 0, 0) showing one +1, one -1, one 0
+ */
+---
+
+<figure class="hex-axes-fig">
+  <div class="hex-axes-grid">
+    <div class="hex-axes-panel">
+      <div class="panel-cap">1. Cube viewed along diagonal (q + r + s = 0)</div>
+      <svg viewBox="0 0 260 220" role="img" aria-label="Unit cube viewed along diagonal forming a regular hexagon with q, r, s axes">
+        <!-- Outer hexagon = silhouette of a 3D unit cube -->
+        <polygon points="130,30 199.3,70 199.3,150 130,190 60.7,150 60.7,70" class="cube-outline" />
+        <!-- Three visible cube faces -->
+        <polygon points="130,110 130,30 199.3,70 199.3,150" class="face-q" />
+        <polygon points="130,110 199.3,150 130,190 60.7,150" class="face-r" />
+        <polygon points="130,110 60.7,150 60.7,70 130,30" class="face-s" />
+        <!-- Cube interior edges -->
+        <line x1="130" y1="110" x2="130" y2="30" class="cube-edge" />
+        <line x1="130" y1="110" x2="199.3" y2="150" class="cube-edge" />
+        <line x1="130" y1="110" x2="60.7" y2="150" class="cube-edge" />
+        <!-- Axis arrows (+q right, +r down-right, +s up-left) -->
+        <line x1="130" y1="110" x2="225" y2="110" class="ax-q" />
+        <polygon points="229,110 221,106 221,114" class="arr-q" />
+        <text x="234" y="114" class="lbl-q">+q</text>
+
+        <line x1="130" y1="110" x2="177" y2="192" class="ax-r" />
+        <polygon points="180,196 179,187 172,191" class="arr-r" />
+        <text x="184" y="206" class="lbl-r">+r</text>
+
+        <line x1="130" y1="110" x2="83" y2="28" class="ax-s" />
+        <polygon points="80,24 81,33 88,29" class="arr-s" />
+        <text x="58" y="24" class="lbl-s">+s</text>
+
+        <circle cx="130" cy="110" r="3.5" class="origin-dot" />
+        <text x="130" y="213" text-anchor="middle" class="foot-note">Every cell satisfies q + r + s = 0</text>
+      </svg>
+    </div>
+
+    <div class="hex-axes-panel">
+      <div class="panel-cap">2. The 6 unit steps (always one +1, one &minus;1, one 0)</div>
+      <svg viewBox="0 0 296 226" role="img" aria-label="Central hexagon surrounded by six neighbor step vectors in cube coordinates">
+        {[
+          { cx: 148, cy: 110, cls: 'nb-center', label: '0, 0, 0', dir: 'origin' },
+          { cx: 205.2, cy: 110, cls: 'nb-cell', label: '+1, 0, −1', dir: 'E' },
+          { cx: 176.6, cy: 159.5, cls: 'nb-cell', label: '0, +1, −1', dir: 'SE' },
+          { cx: 119.4, cy: 159.5, cls: 'nb-cell', label: '−1, +1, 0', dir: 'SW' },
+          { cx: 90.8, cy: 110, cls: 'nb-cell', label: '−1, 0, +1', dir: 'W' },
+          { cx: 119.4, cy: 60.5, cls: 'nb-cell', label: '0, −1, +1', dir: 'NW' },
+          { cx: 176.6, cy: 60.5, cls: 'nb-cell', label: '+1, −1, 0', dir: 'NE' },
+        ].map((h) => {
+          const R = 31.5;
+          const pts = Array.from({ length: 6 }, (_, i) => {
+            const a = (Math.PI / 3) * (i + 0.5);
+            return `${(h.cx + R * Math.cos(a)).toFixed(1)},${(h.cy + R * Math.sin(a)).toFixed(1)}`;
+          }).join(' ');
+          return (
+            <g class={h.cls}>
+              <polygon points={pts} />
+              <text x={h.cx} y={h.cy - 2} text-anchor="middle" class="nb-vec">{h.label}</text>
+              <text x={h.cx} y={h.cy + 11} text-anchor="middle" class="nb-dir">{h.dir}</text>
+            </g>
+          );
+        })}
+        <text x="148" y="218" text-anchor="middle" class="foot-note">Each step adds 2 to |&Delta;q| + |&Delta;r| + |&Delta;s|</text>
+      </svg>
+    </div>
+  </div>
+  <figcaption>
+    <strong>Left:</strong> Viewing a 3D lattice of unit cubes straight down the <code>(1, 1, 1)</code> diagonal slices out a regular hexagonal tiling on the plane <code>q + r + s = 0</code>. <strong>Right:</strong> Stepping to any of the six neighbors adds <code>+1</code> to one axis and <code>&minus;1</code> to another, keeping the sum locked at zero.
+  </figcaption>
+</figure>
+
+<style>
+  .hex-axes-fig {
+    margin: 1.35rem 0 1.6rem;
+  }
+
+  .hex-axes-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.9rem;
+  }
+
+  .hex-axes-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.85rem 0.9rem 0.7rem;
+  }
+
+  .panel-cap {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: var(--ink-muted);
+    margin-bottom: 0.35rem;
+    text-align: center;
+  }
+
+  .hex-axes-panel svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .cube-outline {
+    fill: none;
+    stroke: var(--border-strong);
+    stroke-width: 1.5;
+  }
+
+  .face-q { fill: var(--accent-soft); opacity: 0.9; }
+  .face-r { fill: var(--emerald-soft); opacity: 0.95; }
+  .face-s { fill: var(--crimson-soft); opacity: 0.85; }
+
+  .cube-edge {
+    stroke: var(--border-strong);
+    stroke-width: 1.2;
+    stroke-dasharray: 3 3;
+  }
+
+  .ax-q { stroke: var(--accent); stroke-width: 2; }
+  .arr-q, .lbl-q { fill: var(--accent); font-family: var(--mono); font-size: 11px; font-weight: 700; }
+
+  .ax-r { stroke: var(--emerald); stroke-width: 2; }
+  .arr-r, .lbl-r { fill: var(--emerald); font-family: var(--mono); font-size: 11px; font-weight: 700; }
+
+  .ax-s { stroke: var(--crimson); stroke-width: 2; }
+  .arr-s, .lbl-s { fill: var(--crimson); font-family: var(--mono); font-size: 11px; font-weight: 700; }
+
+  .origin-dot { fill: var(--ink-strong); }
+
+  .nb-center polygon {
+    fill: var(--accent);
+    stroke: var(--ink-strong);
+    stroke-width: 1.8;
+  }
+
+  .nb-center .nb-vec {
+    fill: #ffffff;
+    font-family: var(--mono);
+    font-size: 9px;
+    font-weight: 700;
+  }
+
+  .nb-center .nb-dir {
+    fill: rgba(255, 255, 255, 0.82);
+    font-family: var(--sans);
+    font-size: 8px;
+  }
+
+  .nb-cell polygon {
+    fill: var(--surface-alt);
+    stroke: var(--border-strong);
+    stroke-width: 1.2;
+  }
+
+  .nb-cell .nb-vec {
+    fill: var(--ink-strong);
+    font-family: var(--mono);
+    font-size: 7.8px;
+    font-weight: 700;
+  }
+
+  .nb-cell .nb-dir {
+    fill: var(--ink-muted);
+    font-family: var(--sans);
+    font-size: 8px;
+    font-weight: 600;
+  }
+
+  .foot-note {
+    fill: var(--ink-muted);
+    font-family: var(--mono);
+    font-size: 9px;
+  }
+
+  @media (max-width: 680px) {
+    .hex-axes-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

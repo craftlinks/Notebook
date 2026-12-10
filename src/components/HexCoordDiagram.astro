@@ -1,0 +1,393 @@
+---
+/**
+ * Interactive SVG diagram explaining pointy-top even-r offset memory layout,
+ * axial/cube coordinate conversion, concentric rings, and live distance calculation.
+ * Click any cell to pin Origin A; hover any cell to inspect Target B and distance(A, B).
+ */
+---
+
+<div class="hex-coord-card" id="hex-coord-card">
+  <div class="hex-coord-header">
+    <div>
+      <div class="hex-coord-title">Interactive Even-r &harr; Cube &amp; Distance Explorer</div>
+      <div class="hex-coord-sub"><strong>Click</strong> any hex to pin Origin A; <strong>hover</strong> any hex B to inspect its coordinates and exact distance from A.</div>
+    </div>
+    <div class="hex-coord-legend">
+      <span class="leg leg-center">Origin A</span>
+      <span class="leg leg-target">Target B</span>
+      <span class="leg leg-r1">r=1 (6)</span>
+      <span class="leg leg-r2">r=2 (12)</span>
+      <span class="leg leg-r3">r=3 (18)</span>
+    </div>
+  </div>
+
+  <div class="hex-coord-body">
+    <svg
+      id="hex-coord-svg"
+      viewBox="0 0 540 315"
+      role="img"
+      aria-label="Interactive pointy-top even-r hexagonal coordinate and distance explorer"
+    ></svg>
+
+    <div class="hex-coord-readout" id="hex-coord-readout">
+      <div class="ro-group">
+        <span class="ro-label">Origin A (pinned)</span>
+        <code id="ro-origin">offset (4, 3) &rarr; cube (2, 3, -5)</code>
+      </div>
+      <div class="ro-group">
+        <span class="ro-label">Target B (hovered)</span>
+        <code id="ro-target">offset (6, 2) [even +½] &rarr; cube (5, 2, -7)</code>
+      </div>
+      <div class="ro-group">
+        <span class="ro-label">Even-r &rarr; Cube (B)</span>
+        <code id="ro-formula">q = 6 - ((2 + 0) &gt;&gt; 1) = 5, s = -5 - 2 = -7</code>
+      </div>
+      <div class="ro-group ro-wide">
+        <span class="ro-label">Live Hex Distance d(A, B)</span>
+        <code id="ro-dist">&Delta; = (+3, -1, -2) [sum=0] &rarr; (3+1+2)/2 = max(3, 1, 2) = 3 steps</code>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script is:inline>
+  (function () {
+    var svg = document.getElementById('hex-coord-svg');
+    if (!svg) return;
+
+    var COLS = 9;
+    var ROWS = 7;
+    var SIZE = 27;
+    var SQRT3 = Math.sqrt(3);
+    var OX = 46;
+    var OY = 38;
+
+    var roOrigin = document.getElementById('ro-origin');
+    var roTarget = document.getElementById('ro-target');
+    var roFormula = document.getElementById('ro-formula');
+    var roDist = document.getElementById('ro-dist');
+
+    var origin = { x: 4, y: 3 };
+    var target = { x: 6, y: 2 };
+    var cells = [];
+
+    function toAxial(x, y) {
+      var par = y & 1;
+      var q = x - ((y + par) >> 1);
+      var r = y;
+      return { q: q, r: r, s: -q - r };
+    }
+
+    function fmtSigned(n) {
+      return n > 0 ? '+' + n : String(n);
+    }
+
+    function hexPoints(cx, cy, r) {
+      var pts = [];
+      for (var i = 0; i < 6; i++) {
+        var ang = (Math.PI / 3) * (i + 0.5);
+        pts.push((cx + r * Math.cos(ang)).toFixed(2) + ',' + (cy + r * Math.sin(ang)).toFixed(2));
+      }
+      return pts.join(' ');
+    }
+
+    var ns = 'http://www.w3.org/2000/svg';
+
+    for (var row = 0; row < ROWS; row++) {
+      var ly = OY + row * 1.5 * SIZE;
+      var lbl = document.createElementNS(ns, 'text');
+      lbl.setAttribute('x', '8');
+      lbl.setAttribute('y', String(ly + 4));
+      lbl.setAttribute('class', 'row-lbl');
+      lbl.textContent = 'y=' + row + ((row & 1) === 0 ? ' (+½)' : '');
+      svg.appendChild(lbl);
+    }
+
+    for (var y = 0; y < ROWS; y++) {
+      var shift = (y & 1) === 0 ? 0.5 : 0.0;
+      for (var x = 0; x < COLS; x++) {
+        var cx = OX + (x + shift + 0.5) * SQRT3 * SIZE;
+        var cy = OY + y * 1.5 * SIZE;
+        var g = document.createElementNS(ns, 'g');
+        g.setAttribute('class', 'hex-cell');
+        g.style.cursor = 'pointer';
+
+        var poly = document.createElementNS(ns, 'polygon');
+        poly.setAttribute('points', hexPoints(cx, cy, SIZE - 1.5));
+        g.appendChild(poly);
+
+        var t1 = document.createElementNS(ns, 'text');
+        t1.setAttribute('x', String(cx));
+        t1.setAttribute('y', String(cy - 2));
+        t1.setAttribute('text-anchor', 'middle');
+        t1.setAttribute('class', 'hex-txt-main');
+        t1.textContent = x + ',' + y;
+        g.appendChild(t1);
+
+        var ax = toAxial(x, y);
+        var t2 = document.createElementNS(ns, 'text');
+        t2.setAttribute('x', String(cx));
+        t2.setAttribute('y', String(cy + 10));
+        t2.setAttribute('text-anchor', 'middle');
+        t2.setAttribute('class', 'hex-txt-sub');
+        t2.textContent = ax.q + ',' + ax.r;
+        g.appendChild(t2);
+
+        (function (cxCol, cyRow) {
+          g.addEventListener('mouseenter', function () {
+            target = { x: cxCol, y: cyRow };
+            update();
+          });
+          g.addEventListener('click', function () {
+            origin = { x: cxCol, y: cyRow };
+            update();
+          });
+        })(x, y);
+
+        svg.appendChild(g);
+        cells.push({ x: x, y: y, ax: ax, el: g });
+      }
+    }
+
+    function update() {
+      var aAx = toAxial(origin.x, origin.y);
+      var bAx = toAxial(target.x, target.y);
+      var bPar = target.y & 1;
+
+      var dq = bAx.q - aAx.q;
+      var dr = bAx.r - aAx.r;
+      var ds = bAx.s - aAx.s;
+      var adq = Math.abs(dq);
+      var adr = Math.abs(dr);
+      var ads = Math.abs(ds);
+      var dist = Math.max(adq, adr, ads);
+
+      if (roOrigin) {
+        roOrigin.textContent =
+          'offset (' + origin.x + ', ' + origin.y + ') → cube (' + aAx.q + ', ' + aAx.r + ', ' + aAx.s + ')';
+      }
+      if (roTarget) {
+        var parTag = bPar === 0 ? 'even +½' : 'odd';
+        roTarget.textContent =
+          'offset (' + target.x + ', ' + target.y + ') [' + parTag + '] → cube (' + bAx.q + ', ' + bAx.r + ', ' + bAx.s + ')';
+      }
+      if (roFormula) {
+        roFormula.textContent =
+          'q = ' + target.x + ' - ((' + target.y + ' + ' + bPar + ') >> 1) = ' + bAx.q + ',  s = ' + (-bAx.q) + ' - ' + bAx.r + ' = ' + bAx.s;
+      }
+      if (roDist) {
+        roDist.textContent =
+          'Δ = (' + fmtSigned(dq) + ', ' + fmtSigned(dr) + ', ' + fmtSigned(ds) + ') [sum=0]  →  ' +
+          '(' + adq + '+' + adr + '+' + ads + ')/2 = max(' + adq + ', ' + adr + ', ' + ads + ') = ' +
+          dist + (dist === 1 ? ' step' : ' steps');
+      }
+
+      for (var i = 0; i < cells.length; i++) {
+        var c = cells[i];
+        var cdq = c.ax.q - aAx.q;
+        var cdr = c.ax.r - aAx.r;
+        var d = Math.max(Math.abs(cdq), Math.abs(cdr), Math.abs(cdq + cdr));
+        c.el.setAttribute('data-ring', d <= 3 ? String(d) : 'far');
+        var isTarget = c.x === target.x && c.y === target.y && !(c.x === origin.x && c.y === origin.y);
+        c.el.setAttribute('data-target', isTarget ? 'true' : 'false');
+      }
+    }
+
+    update();
+  })();
+</script>
+
+<style>
+  .hex-coord-card {
+    margin: 1.4rem 0 1.7rem;
+    padding: 1.1rem 1.2rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .hex-coord-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.8rem;
+  }
+
+  .hex-coord-title {
+    font-family: var(--serif);
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: var(--ink-strong);
+  }
+
+  .hex-coord-sub {
+    font-size: 0.8rem;
+    color: var(--ink-muted);
+  }
+
+  .hex-coord-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+  }
+
+  .leg {
+    padding: 0.16rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+  }
+
+  .leg-center {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
+  }
+
+  .leg-target {
+    background: var(--amber-soft);
+    color: var(--amber);
+    border-color: var(--amber);
+  }
+
+  .leg-r1 {
+    background: var(--emerald-soft);
+    color: var(--emerald);
+    border-color: var(--emerald);
+  }
+
+  .leg-r2 {
+    background: var(--crimson-soft);
+    color: var(--crimson);
+    border-color: var(--crimson);
+  }
+
+  .leg-r3 {
+    background: var(--surface-alt);
+    color: var(--ink-muted);
+  }
+
+  .hex-coord-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+
+  #hex-coord-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    user-select: none;
+  }
+
+  #hex-coord-svg :global(.row-lbl) {
+    font-family: var(--mono);
+    font-size: 9px;
+    fill: var(--ink-muted);
+  }
+
+  #hex-coord-svg :global(.hex-cell polygon) {
+    fill: var(--surface-alt);
+    stroke: var(--border-strong);
+    stroke-width: 1.1;
+    transition: fill 0.12s ease, stroke 0.12s ease;
+  }
+
+  #hex-coord-svg :global(.hex-cell[data-ring="0"] polygon) {
+    fill: var(--accent);
+    stroke: var(--ink-strong);
+    stroke-width: 2;
+  }
+
+  #hex-coord-svg :global(.hex-cell[data-ring="1"] polygon) {
+    fill: var(--emerald-soft);
+    stroke: var(--emerald);
+    stroke-width: 1.5;
+  }
+
+  #hex-coord-svg :global(.hex-cell[data-ring="2"] polygon) {
+    fill: var(--crimson-soft);
+    stroke: var(--crimson);
+    stroke-width: 1.3;
+  }
+
+  #hex-coord-svg :global(.hex-cell[data-ring="3"] polygon) {
+    fill: var(--accent-soft);
+    stroke: var(--accent-border);
+  }
+
+  #hex-coord-svg :global(.hex-cell[data-target="true"] polygon) {
+    fill: var(--amber-soft);
+    stroke: var(--amber);
+    stroke-width: 2.3;
+  }
+
+  #hex-coord-svg :global(.hex-txt-main) {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    fill: var(--ink);
+    pointer-events: none;
+  }
+
+  #hex-coord-svg :global(.hex-txt-sub) {
+    font-family: var(--mono);
+    font-size: 7.8px;
+    fill: var(--ink-muted);
+    pointer-events: none;
+  }
+
+  #hex-coord-svg :global(.hex-cell[data-ring="0"] .hex-txt-main),
+  #hex-coord-svg :global(.hex-cell[data-ring="0"] .hex-txt-sub) {
+    fill: #ffffff;
+  }
+
+  .hex-coord-readout {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.65rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+    align-items: stretch;
+  }
+
+  .ro-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 0;
+  }
+
+  .ro-wide {
+    grid-column: 1 / -1;
+  }
+
+  .ro-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ro-group code {
+    font-size: 0.78rem;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    padding: 0.38rem 0.55rem;
+    line-height: 1.45;
+  }
+
+  @media (max-width: 720px) {
+    .hex-coord-readout {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

@@ -1,0 +1,196 @@
+---
+/**
+ * Two-panel visual guide for analytic hex rendering:
+ *   Left:  Pointy-top hex basis vectors e_q = (sqrt3, 0) and e_r = (sqrt3/2, 3/2)
+ *   Right: First-quadrant symmetry fold & the two edge normals for the hex SDF
+ */
+---
+
+<figure class="hex-ana-fig">
+  <div class="hex-ana-grid">
+    <div class="hex-ana-panel">
+      <div class="panel-cap">1. Forward basis: (q, r) &rarr; world (x', y')</div>
+      <svg viewBox="0 0 280 215" role="img" aria-label="Pointy-top hexagon showing basis vectors e_q and e_r">
+        {/* Three touching pointy-top hexes of radius R = 42: (0,0), (1,0), (0,1) */}
+        {/* Centers: c0=(95, 76), c_q=(95+72.75, 76)=(167.75, 76), c_r=(95+36.37, 76+63)=(131.37, 139) */}
+        {[
+          { cx: 95, cy: 76, cls: 'h-base' },
+          { cx: 167.75, cy: 76, cls: 'h-ghost' },
+          { cx: 131.37, cy: 139, cls: 'h-ghost' },
+        ].map((h) => {
+          const R = 42;
+          const pts = Array.from({ length: 6 }, (_, i) => {
+            const a = (Math.PI / 3) * (i + 0.5);
+            return `${(h.cx + R * Math.cos(a)).toFixed(1)},${(h.cy + R * Math.sin(a)).toFixed(1)}`;
+          }).join(' ');
+          return <polygon points={pts} class={h.cls} />;
+        })}
+
+        {/* Radius marker R = 1 to top vertex (95, 34) */}
+        <line x1="95" y1="76" x2="95" y2="34" class="dim-line" />
+        <text x="86" y="57" text-anchor="end" class="dim-lbl">R=1</text>
+
+        {/* Basis vector e_q: (95,76) -> (167.75, 76) */}
+        <line x1="95" y1="76" x2="162" y2="76" class="vec-q" />
+        <polygon points="167.7,76 159.5,72 159.5,80" class="arr-q" />
+        <text x="174" y="72" class="lbl-q">e_q = (√3, 0)</text>
+
+        {/* Basis vector e_r: (95,76) -> (131.37, 139) */}
+        <line x1="95" y1="76" x2="128.5" y2="134" class="vec-r" />
+        <polygon points="131.4,139 131,130 124,134" class="arr-r" />
+        <text x="142" y="148" class="lbl-r">e_r = (√3/2, 3/2)</text>
+
+        <circle cx="95" cy="76" r="3.5" class="dot-c" />
+        <circle cx="167.75" cy="76" r="2.8" class="dot-q" />
+        <circle cx="131.37" cy="139" r="2.8" class="dot-r" />
+        <text x="140" y="206" text-anchor="middle" class="foot-note">Invert this 2×2 matrix to map any pixel → (q_f, r_f)</text>
+      </svg>
+    </div>
+
+    <div class="hex-ana-panel">
+      <div class="panel-cap">2. First-quadrant SDF fold: only 2 edges to test</div>
+      <svg viewBox="0 0 280 215" role="img" aria-label="Hexagon symmetry folded into the first quadrant showing the two edge normals">
+        {/* Single pointy-top hex centered at (110, 118), R = 74, inradius = 64.1 */}
+        {(() => {
+          const cx = 110, cy = 118, R = 74;
+          const pts = Array.from({ length: 6 }, (_, i) => {
+            const a = (Math.PI / 3) * (i + 0.5);
+            return `${(cx + R * Math.cos(a)).toFixed(1)},${(cy + R * Math.sin(a)).toFixed(1)}`;
+          }).join(' ');
+          return <polygon points={pts} class="h-ghost" />;
+        })()}
+
+        {/* Highlighted first-quadrant slice (top-right): center (110,118) -> right-mid (174.1,118) -> upper-right corner (174.1,81) -> top corner (110,44) */}
+        <polygon points="110,118 174.1,118 174.1,81 110,44" class="quad-fill" />
+
+        {/* Coordinate axes */}
+        <line x1="36" y1="118" x2="215" y2="118" class="axis-line" />
+        <line x1="110" y1="194" x2="110" y2="26" class="axis-line" />
+        <text x="218" y="121" class="dim-lbl">|x|</text>
+        <text x="115" y="30" class="dim-lbl">|y|</text>
+
+        {/* The two active edges in quadrant I */}
+        <line x1="174.1" y1="118" x2="174.1" y2="81" class="edge-vert" />
+        <line x1="174.1" y1="81" x2="110" y2="44" class="edge-diag" />
+
+        {/* Normal 1: horizontal (1, 0) from (174.1, 100) */}
+        <line x1="174.1" y1="100" x2="205" y2="100" class="vec-q" />
+        <polygon points="210,100 202,96.5 202,103.5" class="arr-q" />
+        <text x="214" y="103" class="lbl-q">n₁=(1, 0)</text>
+
+        {/* Normal 2: 60 deg (0.5, sqrt3/2) from midpoint (142.05, 62.5) */}
+        <line x1="142.1" y1="62.5" x2="157.5" y2="35.8" class="vec-r" />
+        <polygon points="160.2,31 153,36.2 159.2,39.8" class="arr-r" />
+        <text x="165" y="34" class="lbl-r">n₂=(½, √3/2)</text>
+
+        <circle cx="110" cy="118" r="3.2" class="dot-c" />
+        <text x="142" y="131" text-anchor="middle" class="dim-lbl">inradius = √3/2</text>
+        <text x="140" y="206" text-anchor="middle" class="foot-note">max(p·n₁, p·n₂) / (√3/2) = 1 on all 6 edges</text>
+      </svg>
+    </div>
+  </div>
+  <figcaption>
+    <strong>Left:</strong> A unit pointy-top hexagon tiles along two basis vectors <code>e_q</code> and <code>e_r</code>; inverting that 2×2 matrix maps any pixel straight into fractional axial space. <strong>Right:</strong> Folding local offsets with <code>abs()</code> collapses all six edges onto just two normals in the first quadrant.
+  </figcaption>
+</figure>
+
+<style>
+  .hex-ana-fig {
+    margin: 1.35rem 0 1.6rem;
+  }
+
+  .hex-ana-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.9rem;
+  }
+
+  .hex-ana-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.85rem 0.9rem 0.7rem;
+  }
+
+  .panel-cap {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: var(--ink-muted);
+    margin-bottom: 0.35rem;
+    text-align: center;
+  }
+
+  .hex-ana-panel svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .h-base {
+    fill: var(--accent-soft);
+    stroke: var(--accent);
+    stroke-width: 1.5;
+  }
+
+  .h-ghost {
+    fill: var(--surface-alt);
+    stroke: var(--border-strong);
+    stroke-width: 1.2;
+  }
+
+  .quad-fill {
+    fill: var(--emerald-soft);
+    opacity: 0.85;
+  }
+
+  .axis-line {
+    stroke: var(--border-strong);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+  }
+
+  .dim-line {
+    stroke: var(--ink-muted);
+    stroke-width: 1.1;
+    stroke-dasharray: 2 2;
+  }
+
+  .dim-lbl {
+    fill: var(--ink-muted);
+    font-family: var(--mono);
+    font-size: 8.5px;
+  }
+
+  .edge-vert {
+    stroke: var(--accent);
+    stroke-width: 2.4;
+  }
+
+  .edge-diag {
+    stroke: var(--emerald);
+    stroke-width: 2.4;
+  }
+
+  .vec-q { stroke: var(--accent); stroke-width: 2; }
+  .arr-q, .lbl-q { fill: var(--accent); font-family: var(--mono); font-size: 8.8px; font-weight: 700; }
+
+  .vec-r { stroke: var(--emerald); stroke-width: 2; }
+  .arr-r, .lbl-r { fill: var(--emerald); font-family: var(--mono); font-size: 8.8px; font-weight: 700; }
+
+  .dot-c { fill: var(--ink-strong); }
+  .dot-q { fill: var(--accent); }
+  .dot-r { fill: var(--emerald); }
+
+  .foot-note {
+    fill: var(--ink-muted);
+    font-family: var(--mono);
+    font-size: 8.6px;
+  }
+
+  @media (max-width: 680px) {
+    .hex-ana-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

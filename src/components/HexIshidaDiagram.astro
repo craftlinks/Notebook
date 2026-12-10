@@ -1,0 +1,386 @@
+---
+/**
+ * Three-panel visual explainer for Ishida (2020) Token-Diffusion Morphogenesis:
+ *   1. One Local Hop: 5% stays in bin t, 95% splits equally across self + 6 hex neighbors into bin t+1 (pruned below cutoff)
+ *   2. Age = Distance: A cell's 24-bin age histogram splits into Young tokens (bins 0..11, short-range activator L)
+ *      and Old tokens (bins 12..23, long-range inhibitor T - L)
+ *   3. The Decision Rule: Compare the young-token share L/T against the morphogenesis threshold m
+ */
+
+const R = 21;
+const SQRT3 = Math.sqrt(3);
+const cx0 = 112;
+const cy0 = 96;
+
+function hexPoints(cx: number, cy: number, r: number): string {
+  return Array.from({ length: 6 }, (_, i) => {
+    const a = (Math.PI / 3) * (i + 0.5);
+    return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
+  }).join(' ');
+}
+
+const nbrOffsets: [number, number][] = [
+  [SQRT3 * R, 0],
+  [SQRT3 * R * 0.5, -1.5 * R],
+  [-SQRT3 * R * 0.5, -1.5 * R],
+  [-SQRT3 * R, 0],
+  [-SQRT3 * R * 0.5, 1.5 * R],
+  [SQRT3 * R * 0.5, 1.5 * R],
+];
+
+// Representative 24-bin token age profile (bins 0..23) at a cell near a developing boundary
+const binHeights = [
+  84, 76, 68, 61, 54, 48, 43, 39, 35, 32, 29, 27, // young bins 0..11 (activator L)
+  25, 23, 22, 20, 19, 18, 17, 16, 15, 14, 13, 18, // old bins 12..23 (inhibitor, last bin catches remainder)
+];
+---
+
+<figure class="ish-fig" id="hex-ishida-diagram">
+  <div class="ish-grid">
+    {/* Panel 1: One Local Hop */}
+    <div class="ish-panel">
+      <div class="ish-cap">1. One Local Hop</div>
+      <svg viewBox="0 0 224 198" role="img" aria-label="Center hexagon keeping 5% residual tokens and splitting 95% equally among itself and its 6 neighbors">
+        {/* 6 immediate hex neighbors */}
+        {nbrOffsets.map(([dx, dy]) => (
+          <polygon points={hexPoints(cx0 + dx, cy0 + dy, R - 1)} class="h-nbr" />
+        ))}
+        {/* Center emitting/diffusing hex */}
+        <polygon points={hexPoints(cx0, cy0, R - 1)} class="h-center" />
+
+        {/* 6 outward diffusion arrows */}
+        {nbrOffsets.map(([dx, dy]) => {
+          const len = Math.hypot(dx, dy);
+          const ux = dx / len;
+          const uy = dy / len;
+          const x1 = cx0 + ux * 11;
+          const y1 = cy0 + uy * 11;
+          const x2 = cx0 + ux * (len - 8);
+          const y2 = cy0 + uy * (len - 8);
+          // Arrowhead wing points
+          const ax = x2 - ux * 5.5;
+          const ay = y2 - uy * 5.5;
+          const px = -uy * 3.2;
+          const py = ux * 3.2;
+          return (
+            <g>
+              <line x1={x1.toFixed(1)} y1={y1.toFixed(1)} x2={ax.toFixed(1)} y2={ay.toFixed(1)} class="hop-line" />
+              <polygon
+                points={`${x2.toFixed(1)},${y2.toFixed(1)} ${(ax + px).toFixed(1)},${(ay + py).toFixed(1)} ${(ax - px).toFixed(1)},${(ay - py).toFixed(1)}`}
+                class="hop-head"
+              />
+            </g>
+          );
+        })}
+
+        {/* Center label */}
+        <circle cx={cx0} cy={cy0} r="10.5" class="keep-badge" />
+        <text x={cx0} y={cy0 + 3.2} text-anchor="middle" class="keep-txt">5%</text>
+
+        {/* Top & bottom annotations */}
+        <text x="112" y="18" text-anchor="middle" class="lbl-strong">Keep r_res (5%) in bin t</text>
+        <text x="112" y="172" text-anchor="middle" class="lbl-accent">Split 95% &divide; 7 &rarr; self + 6 neighbors</text>
+        <text x="112" y="188" text-anchor="middle" class="lbl-muted">Prune counts &lt; N &middot; r_rem to 0</text>
+      </svg>
+    </div>
+
+    {/* Panel 2: Why Age = Distance */}
+    <div class="ish-panel">
+      <div class="ish-cap">2. Age = Distance (24 Bins)</div>
+      <svg viewBox="0 0 248 198" role="img" aria-label="24-bin token age histogram split at bin 12 into young short-range activator tokens and old long-range inhibitor tokens">
+        {/* Background zone highlights */}
+        <rect x="16" y="34" width="108" height="106" rx="4" class="zone-young" />
+        <rect x="126" y="34" width="108" height="106" rx="4" class="zone-old" />
+
+        {/* Zone headers */}
+        <text x="70" y="23" text-anchor="middle" class="lbl-young">YOUNG (bins 0..11)</text>
+        <text x="180" y="23" text-anchor="middle" class="lbl-old">OLD (bins 12..23)</text>
+
+        {/* Sub-captions inside zones */}
+        <text x="70" y="48" text-anchor="middle" class="sub-young">Short-range Activator (L)</text>
+        <text x="180" y="48" text-anchor="middle" class="sub-old">Long-range Inhibitor</text>
+
+        {/* 24 histogram bars */}
+        {binHeights.map((h, idx) => {
+          const x = 20 + idx * 8.8;
+          const y = 136 - h * 0.85;
+          const cls = idx < 12 ? 'bar-young' : 'bar-old';
+          return <rect x={x.toFixed(1)} y={y.toFixed(1)} width="6.4" height={(h * 0.85).toFixed(1)} rx="1.5" class={cls} />;
+        })}
+
+        {/* Split divider between bin 11 and bin 12 */}
+        <line x1="125" y1="30" x2="125" y2="144" class="split-line" />
+
+        {/* Baseline & axis labels */}
+        <line x1="16" y1="136" x2="234" y2="136" class="axis-line" />
+        <text x="22" y="151" class="tick-lbl">0</text>
+        <text x="125" y="151" text-anchor="middle" class="tick-lbl">11 | 12</text>
+        <text x="232" y="151" text-anchor="end" class="tick-lbl">23 hops</text>
+
+        <text x="124" y="172" text-anchor="middle" class="lbl-strong">Fresh tokens stay near their source</text>
+        <text x="124" y="188" text-anchor="middle" class="lbl-muted">Older tokens have diffused wider across the grid</text>
+      </svg>
+    </div>
+
+    {/* Panel 3: The Decision Rule */}
+    <div class="ish-panel">
+      <div class="ish-cap">3. Decide: L/T vs. m</div>
+      <svg viewBox="0 0 224 198" role="img" aria-label="Decision gauge comparing young token ratio L divided by T against morphogenesis threshold m">
+        {/* Formula pill */}
+        <rect x="22" y="14" width="180" height="28" rx="6" class="formula-box" />
+        <text x="112" y="32" text-anchor="middle" class="formula-txt">ratio = L / T   vs.   m</text>
+
+        {/* Visual stacked bar showing L inside T */}
+        <text x="18" y="64" class="lbl-muted">Cell's total tokens (T):</text>
+        <rect x="18" y="72" width="124" height="20" rx="4" class="bar-young" />
+        <rect x="144" y="72" width="62" height="20" rx="4" class="bar-old" />
+        <text x="80" y="85.5" text-anchor="middle" class="bar-in-lbl">L (young)</text>
+        <text x="175" y="85.5" text-anchor="middle" class="bar-in-lbl">old</text>
+
+        {/* Threshold gauge track */}
+        <rect x="18" y="114" width="112" height="14" rx="3" class="gauge-off" />
+        <rect x="132" y="114" width="74" height="14" rx="3" class="gauge-on" />
+        {/* Threshold needle at m = 0.60 */}
+        <line x1="131" y1="106" x2="131" y2="136" class="thresh-line" />
+        <circle cx="131" cy="105" r="3.2" class="thresh-dot" />
+        <text x="131" y="149" text-anchor="middle" class="lbl-strong">m (e.g. 0.60)</text>
+
+        {/* Left/Right outcome badges */}
+        <text x="72" y="124.5" text-anchor="middle" class="gauge-lbl-off">OFF (0)</text>
+        <text x="169" y="124.5" text-anchor="middle" class="gauge-lbl-on">ON (1)</text>
+
+        <text x="112" y="172" text-anchor="middle" class="lbl-young">L &gt; m &middot; T &rarr; turn ON (local wins)</text>
+        <text x="112" y="188" text-anchor="middle" class="lbl-old">L &lt; m &middot; T &rarr; turn OFF (distant wins)</text>
+      </svg>
+    </div>
+  </div>
+
+  <figcaption>
+    <strong>How local hops mimic a wide Turing kernel:</strong> Every active cell emits a burst of tokens that diffuse outward one hex ring at a time.
+    Because a token&rsquo;s <strong>bin number</strong> records how many hops it has taken, simply comparing <strong>young tokens</strong> (<code>bins 0..11</code>) against <strong>total tokens</strong> (<code>bins 0..23</code>) automatically separates short-range activation from long-range inhibition&mdash;with zero long-distance neighbor reads.
+  </figcaption>
+</figure>
+
+<style>
+  .ish-fig {
+    margin: 1.25rem 0 1.65rem;
+  }
+
+  .ish-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.85rem;
+  }
+
+  .ish-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.78rem 0.82rem 0.68rem;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ish-cap {
+    font-family: var(--mono);
+    font-size: 0.71rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--ink-muted);
+    margin-bottom: 0.35rem;
+  }
+
+  .ish-panel svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .h-nbr {
+    fill: color-mix(in srgb, var(--accent) 10%, transparent);
+    stroke: color-mix(in srgb, var(--accent) 45%, transparent);
+    stroke-width: 1.25;
+  }
+
+  .h-center {
+    fill: color-mix(in srgb, var(--emerald) 22%, transparent);
+    stroke: var(--emerald);
+    stroke-width: 1.85;
+  }
+
+  .hop-line {
+    stroke: var(--accent);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+  }
+
+  .hop-head {
+    fill: var(--accent);
+  }
+
+  .keep-badge {
+    fill: var(--surface);
+    stroke: var(--emerald);
+    stroke-width: 1.5;
+  }
+
+  .keep-txt {
+    font-family: var(--mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    fill: var(--emerald);
+  }
+
+  .zone-young {
+    fill: color-mix(in srgb, var(--emerald) 10%, transparent);
+    stroke: color-mix(in srgb, var(--emerald) 35%, transparent);
+    stroke-width: 1;
+  }
+
+  .zone-old {
+    fill: color-mix(in srgb, var(--crimson) 10%, transparent);
+    stroke: color-mix(in srgb, var(--crimson) 35%, transparent);
+    stroke-width: 1;
+  }
+
+  .bar-young {
+    fill: var(--emerald);
+  }
+
+  .bar-old {
+    fill: var(--crimson);
+  }
+
+  .split-line {
+    stroke: var(--ink-muted);
+    stroke-width: 1.2;
+    stroke-dasharray: 3 3;
+  }
+
+  .axis-line {
+    stroke: var(--border-strong);
+    stroke-width: 1.2;
+  }
+
+  .formula-box {
+    fill: var(--surface-alt);
+    stroke: var(--border-strong);
+    stroke-width: 1;
+  }
+
+  .formula-txt {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    fill: var(--ink-strong);
+  }
+
+  .bar-in-lbl {
+    font-family: var(--sans);
+    font-size: 9.5px;
+    font-weight: 700;
+    fill: #ffffff;
+  }
+
+  .gauge-off {
+    fill: color-mix(in srgb, var(--crimson) 18%, transparent);
+    stroke: color-mix(in srgb, var(--crimson) 60%, transparent);
+    stroke-width: 1;
+  }
+
+  .gauge-on {
+    fill: color-mix(in srgb, var(--emerald) 18%, transparent);
+    stroke: color-mix(in srgb, var(--emerald) 65%, transparent);
+    stroke-width: 1;
+  }
+
+  .gauge-lbl-off {
+    font-family: var(--mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    fill: var(--crimson);
+  }
+
+  .gauge-lbl-on {
+    font-family: var(--mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    fill: var(--emerald);
+  }
+
+  .thresh-line {
+    stroke: var(--ink-strong);
+    stroke-width: 2;
+  }
+
+  .thresh-dot {
+    fill: var(--ink-strong);
+  }
+
+  .lbl-strong {
+    font-family: var(--sans);
+    font-size: 10px;
+    font-weight: 600;
+    fill: var(--ink-strong);
+  }
+
+  .lbl-accent {
+    font-family: var(--sans);
+    font-size: 10px;
+    font-weight: 600;
+    fill: var(--accent);
+  }
+
+  .lbl-muted {
+    font-family: var(--sans);
+    font-size: 9.5px;
+    fill: var(--ink-muted);
+  }
+
+  .lbl-young {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    fill: var(--emerald);
+  }
+
+  .lbl-old {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    fill: var(--crimson);
+  }
+
+  .sub-young {
+    font-family: var(--sans);
+    font-size: 8.8px;
+    font-weight: 600;
+    fill: var(--emerald);
+  }
+
+  .sub-old {
+    font-family: var(--sans);
+    font-size: 8.8px;
+    font-weight: 600;
+    fill: var(--crimson);
+  }
+
+  .tick-lbl {
+    font-family: var(--mono);
+    font-size: 8.5px;
+    fill: var(--ink-muted);
+  }
+
+  .ish-fig figcaption {
+    margin-top: 0.7rem;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: var(--ink-muted);
+  }
+
+  @media (max-width: 860px) {
+    .ish-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

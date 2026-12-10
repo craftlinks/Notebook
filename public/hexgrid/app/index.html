@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HexGrid — Living Computation Lab</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="panel">
+      <header class="brand">
+        <div>
+          <h1>HexGrid</h1>
+          <p class="subtitle">WebGPU Hexagonal Morphogenesis Lab</p>
+        </div>
+        <span id="backend-badge" class="badge">WebGPU</span>
+      </header>
+
+      <section class="card">
+        <label class="field">
+          <span>Experiment Preset</span>
+          <select id="preset-select"></select>
+        </label>
+        <p id="preset-desc" class="desc"></p>
+      </section>
+
+      <section class="card">
+        <div class="section-title">Simulation</div>
+        <div class="row">
+          <label class="field">
+            <span>Grid Size</span>
+            <select id="grid-select">
+              <option value="64">64 × 64</option>
+              <option value="100">100 × 100</option>
+              <option value="128">128 × 128</option>
+              <option value="256">256 × 256</option>
+              <option value="512">512 × 512</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Init Pattern</span>
+            <select id="init-select">
+              <option value="center-1">Single Center</option>
+              <option value="center-2x2">Center 2×2</option>
+              <option value="center-rosette">Center Rosette</option>
+              <option value="center-patch">Center Patch</option>
+              <option value="spiral-tips">Spiral Tips</option>
+              <option value="uniform-cyclic">Uniform Cyclic</option>
+              <option value="coupled-random">Coupled 2-Channel</option>
+              <option value="gaussian-blobs">Gaussian Blobs</option>
+              <option value="asym-blobs">Asymmetric Blobs</option>
+              <option value="rgb-blobs">RGB Blobs</option>
+              <option value="sparse-binary">Sparse Binary</option>
+              <option value="sparse-rgb">Sparse RGB</option>
+              <option value="density-50">50% Random</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Step Rate: <strong id="speed-val">20 Hz</strong></span>
+          <input id="speed-slider" type="range" min="1" max="120" value="20" />
+        </label>
+
+        <div class="buttons">
+          <button id="play-btn" class="primary" type="button" title="Space">Pause</button>
+          <button id="step-btn" type="button" title=".">Step</button>
+          <button id="reset-btn" type="button" title="R">Reset</button>
+          <button id="clear-btn" type="button" title="C">Clear</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-header">
+          <span class="section-title">Rule Parameters</span>
+          <button id="randomize-btn" class="tiny-btn" type="button">Randomize</button>
+        </div>
+        <div id="dynamic-params" class="params"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-title">Interact & Inspect</div>
+        <div class="tool-row">
+          <button id="tool-paint" class="tool-btn active" type="button">Brush (Paint)</button>
+          <button id="tool-pan" class="tool-btn" type="button">Pan / Zoom</button>
+        </div>
+        <label class="field">
+          <span>Brush Radius: <strong id="brush-val">1 ring</strong></span>
+          <input id="brush-slider" type="range" min="0" max="6" step="1" value="1" />
+        </label>
+        <p class="hint">Left-drag paints · Shift/Right-drag erases · Alt-drag pans · Scroll zooms</p>
+
+        <div class="toggles">
+          <label class="checkbox">
+            <input id="kernel-toggle" type="checkbox" checked />
+            <span>Hover Kernel Rings <em class="legend-in">inner</em> / <em class="legend-out">outer</em></span>
+          </label>
+          <label class="checkbox">
+            <input id="border-toggle" type="checkbox" checked />
+            <span>Hex Cell Borders</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-title">Share & Capture</div>
+        <div class="row">
+          <button id="share-btn" type="button">Copy Share URL</button>
+          <button id="export-btn" type="button">Export PNG</button>
+        </div>
+        <div id="toast" class="toast" aria-live="polite"></div>
+      </section>
+
+      <footer class="hud">
+        <div id="hud-stats">Initializing…</div>
+        <div id="hud-hover" class="hud-sub">Hover a hex cell to inspect coordinates</div>
+      </footer>
+    </aside>
+
+    <main class="viewport">
+      <canvas id="hex-canvas"></canvas>
+    </main>
+  </div>
+  <script type="module" src="./index.js"></script>
+</body>
+</html>

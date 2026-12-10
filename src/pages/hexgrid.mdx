@@ -1,0 +1,469 @@
+---
+title: "HexGrid: A WebGPU Hexagonal Compute Substrate — CraftLinks"
+description: "Engineering a bare-metal WebGPU hexagonal lattice substrate—from even-r/axial math and 3-vertex analytic rendering to shared-memory halo tiling and zero-atomic streaming gather for morphogenesis."
+layout: "../layouts/Layout.astro"
+kicker: "Spatial Computing · WebGPU WGSL"
+heroTitle: "HexGrid: A WebGPU Hexagonal Compute Substrate"
+heroSubtitle: "Building a reusable, zero-dependency hexagonal lattice engine on bare WebGPU compute shaders—covering coordinate topology, 3-vertex analytic rendering, shared-memory halo tiling, and streaming-gather morphogenesis."
+meta:
+  - label: "Stack"
+    value: "Bare WebGPU · WGSL · TypeScript (zero runtime deps)"
+  - label: "Models"
+    value: "Hex CA · Young (1984) · Hex-Lenia · Ishida (2020)"
+  - label: "Live App"
+    value: "Open Fullscreen Lab"
+    href: "/Notebook/hexgrid/app/index.html"
+  - label: "Presets"
+    value: "52 live presets · 3 WGSL shaders · 0 deps"
+toc:
+  - id: "overview"
+    label: "Why Hexagons?"
+  - id: "lab"
+    label: "Live WebGPU Lab"
+  - id: "coordinates"
+    label: "The Coordinate Dance"
+  - id: "rendering"
+    label: "3-Vertex Analytic Rendering"
+  - id: "models"
+    label: "Four Morphogenesis Models"
+  - id: "compute"
+    label: "Tiled & Gather Compute"
+---
+
+import HexLabEmbed from '../components/HexLabEmbed.astro';
+import HexCubeAxes from '../components/HexCubeAxes.astro';
+import HexCoordDiagram from '../components/HexCoordDiagram.astro';
+import HexAnalyticDiagram from '../components/HexAnalyticDiagram.astro';
+import HexCaShowcase from '../components/HexCaShowcase.astro';
+import HexYoungShowcase from '../components/HexYoungShowcase.astro';
+import HexLeniaShowcase from '../components/HexLeniaShowcase.astro';
+import HexIshidaDiagram from '../components/HexIshidaDiagram.astro';
+import HexIshidaShowcase from '../components/HexIshidaShowcase.astro';
+import HexHaloDiagram from '../components/HexHaloDiagram.astro';
+import HexGatherDiagram from '../components/HexGatherDiagram.astro';
+
+<section id="overview">
+
+## <span class="sec-num">01 · Overview</span>Why Build a Hexagonal GPU Substrate?
+
+Most spatial simulations in computer graphics and artificial life start on a square pixel grid because GPUs, textures, and 2D arrays are rectangular by default. That convenience comes with a geometric tax: on a Cartesian lattice, a cell's four orthogonal neighbors sit at distance $1$, while its four diagonal neighbors sit at distance $\sqrt{2} \approx 1.414$. At small kernel radii—where cellular automata, local reaction–diffusion models, and neural cellular automata actually operate—that anisotropy leaks into the physics, locking wavefronts, Turing stripes, and gliders onto $0^\circ$ and $90^\circ$ crystal axes.
+
+A **hexagonal lattice** fixes the geometry at the root:
+
+- **Six equidistant neighbors:** Every adjacent cell shares a full edge at identical center-to-center distance, yielding dramatically cleaner rotational isotropy at small radii.
+- **Densest 2D packing:** Hexagonal close packing mirrors the topology of biological epithelial sheets, making it a natural discrete home for morphogenesis and tissue-growth models.
+- **Clean substrate separation:** Once coordinate conversion, toroidal wrapping, shared-memory neighborhood tiling, analytic rendering, and interactive painting live in a well-engineered substrate, new spatial rules take dozens of lines of WGSL rather than a new engine each time.
+
+This notebook documents the math, shader architecture, and hard-won performance fixes behind **HexGrid**—a zero-dependency WebGPU hexagonal compute canvas—and puts it to work across four well-known spatial artificial life models, from David Young's (1984) activator–inhibitor skin patterns to Takeshi Ishida's (2020) token-exchange morphogenesis and continuous Hex-Lenia.
+
+</section>
+
+<section id="lab">
+
+## <span class="sec-num">02 · Live Lab</span>Interactive WebGPU HexGrid Canvas
+
+Pick a preset below, **hover any cell** to light up its exact activator (green) and inhibitor (coral) hex rings directly on the GPU, **drag to paint** perturbations or right-drag to erase, and sweep the rule parameters live.
+
+<HexLabEmbed />
+
+</section>
+
+<section id="coordinates">
+
+## <span class="sec-num">03 · Coordinates</span>The Coordinate Dance: Dense Memory vs. Hex Math
+
+The central tension of implementing hexagonal grids on a GPU is that **memory wants rectangles, while geometry wants cubes**. To see why, it helps to step back for a minute and build the coordinate system from scratch—the same geometric trick popularized in Amit Patel's classic [Red Blob Games guide](https://www.redblobgames.com/grids/hexagons/).
+
+### 1. Why a 2D hex grid uses 3 coordinates (the cube slice)
+
+On a square grid, you only need two perpendicular axes, $x$ and $y$, because moving right changes $x$ and moving down changes $y$. On a hexagonal grid, however, there are **three** natural directions of symmetry, spaced $120^\circ$ apart. Trying to force those three symmetric directions onto two rectangular indices $(x, y)$ immediately creates awkward special cases for even vs. odd rows.
+
+The trick is to stop fighting the 3-fold symmetry and embrace it in 3D:
+
+Imagine an ordinary 3D grid of unit cubes indexed by integers $(q, r, s) \in \mathbb{Z}^3$. Now slice diagonally through that 3D grid with the flat plane where the three coordinates always add up to zero:
+
+$$
+q + r + s = 0
+$$
+
+If you look straight down the $(1, 1, 1)$ diagonal onto that plane, the silhouettes of the unit cubes whose centers satisfy $q + r + s = 0$ tile the 2D plane as a **perfect regular hexagonal grid**. Each hexagon has **cube coordinates** $(q, r, s)$.
+
+<HexCubeAxes />
+
+Because the constraint $q + r + s = 0$ always holds, the third coordinate $s$ is completely determined by the first two:
+
+$$
+s = -q - r
+$$
+
+That gives us **axial coordinates** $(q, r)$: you only *store* two integers $(q, r)$, and whenever an algorithm needs the full 3-way symmetry (for distance, rounding, or rotation), you reconstruct $s = -q - r$ on the fly in one subtraction.
+
+### 2. Why hex distance is both "half-Manhattan" and $\max$
+
+Cube coordinates turn hex distance—the minimum number of single-cell hops between cell $A = (q_1, r_1, s_1)$ and cell $B = (q_2, r_2, s_2)$—into a two-line derivation with zero trigonometry and zero parity checks.
+
+Look at the six unit steps in the diagram above. Moving from any hexagon to one of its six immediate neighbors **always adds $+1$ to one coordinate, subtracts $1$ from another, and leaves the third unchanged** (so the sum stays $q + r + s = 0$).
+
+Now let $\Delta q = q_2 - q_1$, $\Delta r = r_2 - r_1$, and $\Delta s = s_2 - s_1$. First, recall **Manhattan distance** (also called *taxicab* or $L_1$ distance): on a regular grid where you can only travel along the coordinate axes—like a cab driving along city blocks instead of cutting diagonally through buildings—the distance between two points is simply the sum of the absolute coordinate differences. In our 3D cube grid, that sum is:
+
+$$
+d_{\text{Manhattan}}(A, B) = |\Delta q| + |\Delta r| + |\Delta s|
+$$
+
+Because our hexagons live on the diagonal slice $q + r + s = 0$ inside that 3D cube grid, two simple facts follow immediately:
+
+1. **Every single hex step changes the 3D Manhattan distance by exactly $2$** (one coordinate moves by $1$ upward, another by $1$ downward). Therefore, the shortest path between $A$ and $B$ takes half the 3D Manhattan distance:
+   $$
+   d_{\text{hex}}(A, B) = \frac{|\Delta q| + |\Delta r| + |\Delta s|}{2}
+   $$
+2. **Why is that identical to $\max(|\Delta q|, |\Delta r|, |\Delta s|)$?** Because both cells lie on the plane $q + r + s = 0$, their differences also sum to zero:
+   $$
+   \Delta q + \Delta r + \Delta s = 0
+   $$
+   Whenever three real numbers sum to zero, **the single number with the largest absolute value must have the opposite sign of the other two, and its magnitude equals the sum of theirs**. For example, if $|\Delta q|$ is the largest, then $|\Delta r| + |\Delta s| = |\Delta q|$. Substituting that into the half-Manhattan formula collapses it directly to the cube $L_\infty$ norm:
+   $$
+   d_{\text{hex}}(A, B) = \frac{|\Delta q| + (|\Delta r| + |\Delta s|)}{2} = \frac{2\,|\Delta q|}{2} = \max\!\left(|\Delta q|,\; |\Delta r|,\; |\Delta s|\right)
+   $$
+
+**Concrete example:** Take $A = (2, 3, -5)$ and $B = (5, 2, -7)$. Their difference is $(\Delta q, \Delta r, \Delta s) = (+3, -1, -2)$, which sums to $3 - 1 - 2 = 0$. Half the Manhattan sum is $(3 + 1 + 2) / 2 = 3$, and $\max(3, 1, 2) = 3$: cell $B$ is **3 hex hops** away from $A$.
+
+In axial form—replacing $\Delta s$ with $-(\Delta q + \Delta r)$—this becomes a branchless one-liner in WGSL:
+
+$$
+d_{\text{hex}}\!\left((q_1, r_1),\,(q_2, r_2)\right) = \max\!\left(|\Delta q|,\; |\Delta r|,\; |\Delta q + \Delta r|\right)
+$$
+
+From this geometry, concentric hex ring sizes fall out immediately: every ring at distance $k \ge 1$ has six straight sides of length $k$, giving exactly $6k$ cells, and a filled hex disk of radius $R$ contains $1 + \sum_{k=1}^{R} 6k = 1 + 3R(R+1)$ cells (e.g. $330$ neighbors for $R = 10$).
+
+### 3. Packing into rectangular GPU memory (`even-r` &harr; axial)
+
+Axial coordinates are effortless for math, but a parallelogram of $(q, r)$ coordinates doesn't pack neatly into a rectangular viewport or a flat GPU buffer. Notice in the diagram above that increasing $r$ by $1$ (keeping $q$ fixed) steps **down and half a hex to the right**. After $r$ rows, a constant-$q$ column has drifted $r / 2$ hex widths rightward.
+
+To store the grid densely in a rectangular buffer indexed by `y * W + x` with zero wasted memory, we use a **pointy-top `even-r` offset layout**: every even row (`y & 1 == 0`) sits shifted $+0.5$ hex widths to the right, and every odd row (`y & 1 == 1`) snaps back left by half a hex. Instead of drifting diagonally forever, vertical columns zig-zag cleanly straight down the screen.
+
+Over $y$ rows, that zig-zag cancels out $\lfloor (y + (y \mathbin{\&} 1)) / 2 \rfloor$ columns of diagonal drift—so converting between dense `even-r` memory $(x, y)$ and slanted axial coordinates $(q, r)$ is just adding or subtracting that exact drift term:
+
+$$
+q = x - \left\lfloor \frac{y + (y \mathbin{\&} 1)}{2} \right\rfloor, \qquad
+x = q + \left\lfloor \frac{r + (r \mathbin{\&} 1)}{2} \right\rfloor, \qquad
+r = y
+$$
+
+Try it live below: **click** any cell to pin Origin $A$, then **hover** other cells $B$ to watch the `even-r → cube` conversion, the $\Delta q + \Delta r + \Delta s = 0$ invariant, and both distance formulas agree at every cell.
+
+<HexCoordDiagram />
+
+</section>
+
+<section id="rendering">
+
+## <span class="sec-num">04 · Rendering</span>Millions of Hexes with 3 Vertices
+
+The natural first instinct for rendering a WebGPU hex grid is **instanced geometry**: build a 6-triangle hexagon mesh (`18` vertices), upload a storage buffer of `vec2f` center offsets for every cell, and call `draw(18, W * H)`. On a `512 × 512` grid, that pushes **4,718,592 vertex invocations per frame** plus a 2 MB offset buffer—and still produces sub-pixel aliasing when zoomed out.
+
+`HexGrid` flips the rendering model inside out. Instead of asking the GPU to build and draw 262,144 tiny hexagon meshes, we draw **one single oversized triangle** whose three corners—`(-1, -1)`, `(3, -1)`, and `(-1, 3)`—stretch past the edges of the `[-1, 1] × [-1, 1]` viewport.
+
+### How does one triangle draw a grid of hexagons?
+
+That triangle is **not** a hexagon and we don't care about its shape at all—it is simply a blank painter's canvas that satisfies WebGPU's requirement to rasterize *some* geometry so the **fragment shader** (`hex_render.wgsl`) runs on every visible pixel of the screen.
+
+When the GPU rasterizes that one triangle onto a `1280 × 800` canvas, it automatically launches **~1 million parallel copies of our fragment shader**—one per screen pixel—and hands each pixel its own interpolated screen coordinate `uv = (u, v)`. From there, every pixel works completely independently:
+
+- Every pixel runs **Steps 1–3** below to calculate *"which integer hexagon `(col, row)` am I standing inside?"*
+- All ~40 screen pixels that happen to fall inside hexagon `(42, 17)` independently arrive at the **exact same** `(col = 42, row = 17)`, read the same `colors[17 * W + 42]` entry from GPU memory, and output that color.
+- A pixel one step across the invisible boundary independently snaps to `(43, 17)` and outputs its neighbor's color instead.
+
+**Steps 1–3 alone render the entire hexagonal mosaic**—no hexagon vertices, no offset buffer, and no SDF required! The hexagonal shapes emerge purely because cube-rounding partitions the 2D plane into exact hexagonal Voronoi regions. Step 4 (the SDF) is purely an *optional finishing touch* for darkening cell borders.
+
+Here is the exact 4-step pipeline running in parallel at every screen pixel:
+
+### Step 1: Pixel &rarr; hex world space
+
+We convert the pixel's normalized screen coordinate into a centered, aspect-preserving 2D world coordinate $(x', y')$ measured in **unit hexagon radii** (where every hexagon has center-to-corner radius $R = 1$), applying the user's pan and zoom.
+
+### Step 2: World $(x', y')$ &rarr; fractional axial $(q_f, r_f, s_f)$
+
+Where does the pixel-to-hex formula come from? Start in the **forward** direction. For a pointy-top hexagon of radius $R = 1$:
+
+- Its flat vertical sides sit at distance $\frac{\sqrt{3}}{2}$ from the center, so stepping $+1$ along $q$ (one hex to the right) moves by $\mathbf{e}_q = (\sqrt{3},\; 0)$.
+- Stepping $+1$ along $r$ moves half a hex width horizontally and $1.5$ radii vertically: $\mathbf{e}_r = (\frac{\sqrt{3}}{2},\; \frac{3}{2})$.
+
+Putting those two basis vectors into a $2 \times 2$ matrix maps any hex $(q, r)$ to its world center $(x', y')$:
+
+$$
+\begin{pmatrix} x' \\ y' \end{pmatrix} = \begin{pmatrix} \sqrt{3} & \tfrac{\sqrt{3}}{2} \\ 0 & \tfrac{3}{2} \end{pmatrix} \begin{pmatrix} q \\ r \end{pmatrix}
+$$
+
+To go **backwards** from an arbitrary pixel $(x', y')$ to fractional hex coordinates $(q_f, r_f)$, we simply invert that $2 \times 2$ matrix: the second row gives $r_f = \frac{2}{3}\,y'$ immediately, and substituting into the first row gives $q_f$:
+
+$$
+q_f = \frac{\sqrt{3}}{3}\,x' - \frac{1}{3}\,y', \qquad r_f = \frac{2}{3}\,y', \qquad s_f = -q_f - r_f
+$$
+
+### Step 3: Cube-rounding to the nearest integer hexagon
+
+Because $(q_f, r_f, s_f)$ are floating-point numbers, we need to snap them to the nearest integer hex cell. You might expect `round(qf)` and `round(rf)` to suffice—but rounding all three components independently can break the cube-plane constraint $q + r + s = 0$. For instance, $(0.4, 0.4, -0.8)$ lies on the plane ($0.4 + 0.4 - 0.8 = 0$), yet rounding each component gives $(0, 0, -1)$, which sums to $-1$ and is no longer a valid hex!
+
+The fix is **cube rounding**: round all three components to $(r_q, r_r, r_s)$, check which one suffered the **largest rounding error** ($|r_q - q_f|$, $|r_r - r_f|$, or $|r_s - s_f|$), discard that single least-certain coordinate, and recompute it from the other two (for example, $r_q = -r_r - r_s$). That guarantees $r_q + r_r + r_s = 0$ and always lands on the exact nearest hexagon. Finally, we convert $(r_q, r_r) \to (\text{col}, \text{row})$ in `even-r` offset space and fetch `colors[row * W + col]`.
+
+<HexAnalyticDiagram />
+
+### Step 4 (optional): Drawing crisp borders with a 2-line hex SDF
+
+At the end of Step 3, every pixel already displays the right color for its hexagon—even if we stop right here, the full seamless hexagonal grid is already on screen!
+
+Step 4 is an optional overlay pass *inside the same pixel* for drawing crisp cell outlines. Because we already know which hex center $(c_x, c_y)$ owns this pixel, we can measure how close the pixel sits to that hexagon's boundary using a **signed distance field (SDF)**—without storing any edge geometry.
+
+Because a pointy-top hexagon is mirror-symmetric across both the $x$- and $y$-axes, taking `local = abs(vec2f(wx - cx, wy - cy))` folds all four quadrants into the **first quadrant** (shown on the right above). Inside that quadrant, a hexagon has only **two edges**:
+
+1. The **vertical right wall**, whose outward unit normal is $\mathbf{n}_1 = (1,\; 0)$—so projecting `local` onto $\mathbf{n}_1$ is simply `local.x`.
+2. The **slanted upper-right wall** (tilted $30^\circ$ from horizontal), whose outward unit normal is $\mathbf{n}_2 = (\cos 60^\circ,\; \sin 60^\circ) = (\tfrac{1}{2},\; \tfrac{\sqrt{3}}{2})$—so projecting `local` onto $\mathbf{n}_2$ is `local.x * 0.5 + local.y * HALF_SQRT3`.
+
+Taking `max` of those two projections gives the distance toward whichever wall is closer. Both walls lie at distance $\text{inradius} = \frac{\sqrt{3}}{2}$ from the center, so dividing by $\frac{\sqrt{3}}{2}$ normalizes `hex_d` cleanly to `0` at the center and `1` along all six edges:
+
+```wgsl
+// Exact pointy-top hex SDF in [0, 1] (0 at center, 1 on all six edges)
+let cx = (rq + 0.5 * rr + 0.5) * SQRT3;
+let cy = rr * 1.5 + 1.0;
+let local = abs(vec2f(wx - cx, wy - cy));
+let hex_d = max(local.x, local.x * 0.5 + local.y * HALF_SQRT3) / HALF_SQRT3;
+```
+
+### Three Free Payoffs from Analytic Rendering
+
+- **Crisp borders at any zoom:** Testing `hex_d > 1.0 - border_width` draws razor-sharp hexagonal borders whether viewing 512×512 cells or zoomed 24× into a single cell.
+- **Zero-cost Hover Kernel Overlay:** Passing the cursor's `(hover_col, hover_row)` uniform lets the fragment shader compute the exact hex distance `hdist` to the cursor and tint active inner activator rings, outer inhibitor rings, and the paint brush footprint in the same pass—zero extra geometry or canvas layers.
+- **Exact CPU–GPU picking parity:** Running the identical `uvToHexOffset()` formula in TypeScript guarantees mouse painting lands on the exact cell under the cursor at any pan or zoom.
+
+</section>
+
+<section id="models">
+
+## <span class="sec-num">05 · Models</span>Four Artificial Life Models on One Substrate
+
+Before diving into how we accelerate these simulations on the GPU, it helps to see *what* the GPU is actually being asked to compute. To test `HexGrid` as a general-purpose canvas, the lab hosts four distinct model families spanning discrete rules, activator–inhibitor fields, continuous Lenia, and multi-hop token diffusion—every one running on the same hexagonal topology and renderer.
+
+### 1. Discrete 6-Neighbor Hex Cellular Automata
+
+A **cellular automaton (CA)** updates every cell in lockstep using only the states of its immediate neighbors. Even restricted to just the **1-ring of 6 adjacent hexagons**—with no wide kernels, no continuous math, and no differential equations—tiny lookup rules already span an extraordinary zoo of behaviors: self-similar snowflakes, fractals, gliders, organic mazes, refractory sparks, and excitable chemical waves.
+
+Before we scale up to multi-ring fields and 330-neighbor GPU kernels, pause here for a quick visual breather: all nine worlds below run on the exact same 6-neighbor hex topology (click any plate to watch it unfold live):
+
+<HexCaShowcase />
+
+### 2. Young (1984) — Local Activator–Inhibitor Morphogenesis
+
+In 1952, Alan Turing famously proposed that biological patterns like leopard spots and zebra stripes can self-organize from just two diffusing chemicals: a short-range **activator** that encourages local pigmentation, and a long-range **inhibitor** that suppresses pigmentation further away. In 1984, physicist David Young (*"A Local Activator–Inhibitor Model of Vertebrate Skin Patterns"*, *Mathematical Biosciences*) showed you don't need differential equations to capture Turing's mechanism—a simple binary cellular automaton produces the exact same patterns.
+
+In Young's model, every cell is simply **on** ($c = 1$) or **off** ($c = 0$). Around each cell $i$, we define two concentric neighborhoods: an **inner activating zone** $R_1$ and a wider **outer inhibiting zone** $R_2$ weighted by a negative constant $w_2 < 0$. Each cell sums the active cells in both zones:
+
+$$
+S_i = \sum_{j \in R_1(i)} c_j \;+\; w_2 \sum_{j \in R_2(i)} c_j
+$$
+
+- If $S_i > 0$ (local activation wins), cell $i$ turns **on** ($1$).
+- If $S_i < 0$ (surrounding inhibition wins), cell $i$ turns **off** ($0$).
+- If $S_i = 0$, cell $i$ keeps its current state.
+
+Even from sparse random noise, this tiny rule converges within ~30 steps into organic Turing patterns. On the wider hex kernel (`inner r = 1..4`, `outer r = 5..10`), nudging $w_2$ sweeps cleanly across the full morphological ladder from isolated **spots** through connected **labyrinths** to **inverted pores**—and small extensions like elliptical kernels (Young's Fig. 3), spatial gradients, secondary rims, or asymmetric 2-channel coupling unlock zebra stripes, jaguar rosettes, and traveling waves on the exact same substrate:
+
+<HexYoungShowcase />
+
+From a GPU perspective, notice the workload: summing out to radius `10` means every cell reads **330 neighbors** on every step!
+
+### 3. Hex Ring-Lenia &amp; Smooth Gaussian Hex-Lenia
+
+Traditional cellular automata snap cells abruptly to `0` or `1`. **Lenia** (introduced by Bert Wang-Chak Chan in 2019) generalizes Conway's Game of Life to **continuous states** $c \in [0, 1]$ and smooth time steps, allowing cell-like blobs and gliders to pulse and travel fluidly across space. The lab includes two complementary continuous hex rules:
+
+- **Smooth Gaussian Hex-Lenia (`smooth-hex-lenia`):** Each cell computes a normalized ring potential $U_i$ from the averages of its inner and outer hex rings, then evaluates a smooth bell-shaped **growth function** $G(U)$ centered at a preferred local density $\mu$ with width $\sigma$:
+  $$
+  G(U) = 2\,\exp\!\left(-\frac{(U - \mu)^2}{2\sigma^2}\right) - 1, \qquad c_i^{t+\Delta t} = \operatorname{clip}\!\left(c_i^t + \Delta t \cdot G(U_i),\; 0,\; 1\right)
+  $$
+  When a cell's neighborhood matches its preferred density ($U_i \approx \mu$), $G > 0$ and the cell grows; when too sparse or too crowded, $G < 0$ and it fades.
+- **Conjunctive RGB Ring-Lenia (`incredible-ca`, `another-lenia`):** An experimental discrete-time variant that drops the memory term $c_i^t$ and couples three independent RGB channels through an obligate **all-channels-alive gate**: if *every* channel's ring difference $U_c = \sum_{\text{in}} c + w_2 \sum_{\text{out}} c$ falls inside $(0, 1)$, the cell updates to $0.5\,U$; if *any* channel leaves $(0, 1)$, all three reset to zero—yielding crystalline interference lattices, diagonal laser tracks, and traveling multicolor rings.
+
+<HexLeniaShowcase />
+
+### 4. Ishida (2020) — Token-Diffusion Morphogenesis
+
+Young's model requires every cell to reach out across 10 rings at once, which biological cells cannot literally do—real cells only talk to their **immediate neighbors**. In 2020, Takeshi Ishida (*"Emergence of Turing Patterns in a Simple Cellular Automata-Like Model via Exchange of Integer Values between Adjacent Cells"*) asked whether Turing morphogenesis can emerge purely from local 1-hop message passing using discrete **tokens**.
+
+The key trick is wonderfully intuitive: **a token's age doubles as a ruler for distance.** If active cells emit bursts of tokens that hop one hexagon at a time, tokens that have only hopped a few times must have come from *nearby* (short-range activation), while tokens that have hopped many times have traveled from *far away* (long-range inhibition).
+
+<HexIshidaDiagram />
+
+Each tick runs three clean phases on a binary hex grid (`0` or `1`), tracking a 24-bin age histogram (`bin 0..23`) per cell:
+
+1. **Emit:** Every active (`1`) cell spawns $N$ fresh tokens (e.g. `10,000`) into `bin 0`.
+2. **Diffuse (23 local hops):** For each age `t = 0..22`, a cell keeps a small fraction `residual_rate` (e.g. `5%`) in its own bin `t` and splits the remaining `95%` equally across **itself and its 6 hex neighbors** into `bin t + 1`. Faint counts below `N · removal_rate` are pruned to zero mid-flight—creating crisp, finite-range interaction bubbles instead of an infinitely smooth blur.
+3. **Decide:** Sum the young tokens $L$ (`bins 0..11`) and total tokens $T$ (`bins 0..23`). If the young share exceeds the morphogenesis threshold ($L > m \cdot T$), the cell turns **on**; if $L < m \cdot T$, it turns **off**. (You can also toggle **Original Stochastic Walk** in the lab to compare exact isotropic diffusion against noisy random-walk clumping.)
+
+<HexIshidaShowcase />
+
+</section>
+
+<section id="compute">
+
+## <span class="sec-num">06 · GPU Compute</span>Shared-Memory Halo Tiling &amp; Streaming Gather
+
+Now that the rules are clear, we can see why these models stress GPU compute in two very different ways: **wide multi-ring stencils** (Young 1984 / Hex-Lenia summing up to 330 neighbors per cell) and **multi-step token diffusion** (Ishida 2020 running 23 sequential neighbor hops per tick).
+
+Before looking at each shader, one mental model explains almost every GPU optimization here: **spatial simulations are almost never limited by math—they are limited by memory traffic.** A modern GPU can run billions of additions and `exp()` calls per second, while threads sit idle waiting on data from **global VRAM** (`storage` buffers, ~300–500 clock cycles away). Right next to the shader cores, however, sits a tiny scratchpad of **on-chip workgroup SRAM** (`var<workgroup>`, ~10–20 cycles away) shared by a small block of threads executing together as a **workgroup**.
+
+Keeping `HexGrid` locked at 60 FPS comes down to three GPU compute principles:
+1. **Ping-pong double buffering:** Every simulation tick reads exclusively from buffer `A` and writes exclusively to buffer `B`, then swaps bind groups (`A ⇄ B`) on the next tick—guaranteeing no thread ever reads a neighbor that another thread already overwrote.
+2. **Reuse global loads in on-chip SRAM:** When neighboring threads read overlapping neighborhoods, load the patch once into `var<workgroup>` instead of hitting VRAM hundreds of times.
+3. **Never fight over writes, and stay on the GPU:** Structure passes as lock-free **gathers** (each thread writes only its own cell) and batch multi-hop passes into a single `GPUCommandEncoder` submission with zero CPU readback.
+
+### Pattern 1: Workgroup Shared-Memory Halo Tiling (`hex_ca.wgsl`)
+
+In Young's (1984) `r = 1..10` rule—and our $R = 10$ smooth radial-bell Hex-Lenia kernels—every cell sums up to **330 hex neighbors**. On a `512 × 512` grid, a naive compute shader walking outward ring-by-ring and reading every neighbor straight from global VRAM executes **86.5 million global memory reads per step**, redundantly fetching the exact same cell hundreds of times across neighboring threads.
+
+Because neighboring threads in an `8 × 8` workgroup share almost the exact same 330-cell neighborhood, `hex_ca.wgsl` cooperatively preloads a padded **halo tile** into on-chip workgroup SRAM before running any rule math:
+
+<HexHaloDiagram />
+
+Three implementation details make this work cleanly across every WebGPU device:
+
+- **Respecting WebGPU's 16 KB baseline limit:** Every workgroup must cover its own core cells *plus* a 10-cell border ("halo") on all four sides so corner threads can reach out to radius 10 without leaving SRAM. A `16 × 16` workgroup needs `(16 + 20)² × 16 B = 20.7 KB`, which silently fails pipeline creation on devices capped at WebGPU's baseline `16,384 B` `maxComputeWorkgroupStorageSize`. Switching to an **`8 × 8` workgroup** (`64` threads—still a full warp/wavefront on NVIDIA and AMD GPUs) shrinks the padded tile to `28 × 28 = 784` cells = **12,544 bytes (12.25 KB)**, running everywhere with zero elevated device limits.
+- **Cooperative strided loading (~27× fewer VRAM reads):** Because there are `784` tile slots and `64` threads, each thread strides through the tile in a short loop (`i = flat_tid; i < 784; i += 64`), fetching just **`~12.25` cells** from global VRAM and resolving toroidal wrapping *once* during the load. A single `workgroupBarrier()` guarantees all 64 threads finish populating `tile[]` before anyone reads a neighbor.
+- **Packing discrete &amp; multi-field states in `.a`:** Because `hex_render.wgsl` only displays `.rgb`, the fourth float (`.a`) of every `vec4f` in `tile[]` is completely free. All our discrete CA rules, 2-field Jaguar Rosettes, Coupled 2-Channel Waves, and scalar Smooth-Bell Lenia presets ride on that exact same `12.25 KB` SRAM tile with **zero extra GPU buffers**.
+
+```wgsl
+const WG_SIZE: u32 = 8u;
+const HALO: i32 = 10;
+const TILE_DIM: i32 = 28;               // 8 + 2 * 10
+const TILE_CELLS: u32 = 784u;
+var<workgroup> tile: array<vec4f, 784>; // 12.25 KB < 16 KB baseline limit
+
+@compute @workgroup_size(8, 8)
+fn main(
+    @builtin(global_invocation_id) gid: vec3u,
+    @builtin(local_invocation_id) lid: vec3u,
+    @builtin(workgroup_id) wgid: vec3u,
+) {
+    let origin_x = i32(wgid.x * WG_SIZE) - HALO;
+    let origin_y = i32(wgid.y * WG_SIZE) - HALO;
+    let flat_tid = lid.y * WG_SIZE + lid.x;
+
+    // 1. Cooperative global VRAM -> on-chip SRAM load (~12.25 reads/thread)
+    for (var i = flat_tid; i < TILE_CELLS; i = i + 64u) {
+        let tx = i32(i % u32(TILE_DIM));
+        let ty = i32(i / u32(TILE_DIM));
+        tile[i] = current_colors[wrap_index(origin_x + tx, origin_y + ty, w, h)];
+    }
+
+    // 2. Wait for all 64 threads before anyone reads a neighbor
+    workgroupBarrier();
+
+    if (gid.x >= sp.grid_width || gid.y >= sp.grid_height) { return; }
+
+    // 3. Fast single-pass axial (dq, dr) ring sum entirely from tile[] SRAM
+    //    -> writes one final vec4f to next_colors[out_idx]
+}
+```
+
+### Pattern 2: Scatter-with-Atomics → Zero-Atomic Streaming Gather (`ishida_gather.wgsl`)
+
+Ishida's (2020) 24-bin token model presents a completely different GPU challenge. Written literally as a cellular biology model, each cell **scatters** fractions of its `bin t` outward into its 6 neighbors' `bin t + 1`. On a massively parallel GPU, pushing writes from cell $i$ into neighbors $j$ means up to **7 threads try to update the exact same memory address simultaneously**—forcing `atomicAdd` locks that serialize warps, or pushing naive ports onto a slow CPU loop allocating full 24-bin arrays every tick.
+
+Two structural flips make Ishida (2020) embarrassingly parallel on WebGPU:
+
+<HexGatherDiagram />
+
+1. **Flip scatter (push) into gather (pull):** Because every cell sends the exact same fraction $\frac{1 - r_{\text{res}}}{7}$ of `bin t` to itself and each of its 6 hex neighbors, the operation is symmetric. Instead of pushing tokens outward, thread $i$ simply **reads** from itself and its 6 hex neighbors in read-only `bin_in`, sums them, multiplies by $\frac{1 - r_{\text{res}}}{7}$, prunes below the cutoff, and writes **exclusively to its own `bin_out[i]`**. Every write is 100% uncontested—zero atomics, zero race conditions, exact 6-fold isotropy.
+2. **Stream the 24-bin histogram into 16 B/cell:**
+   If you implement Ishida's model literally, you imagine a shelf of **24 separate boxes** inside every cell (`bin[0]` through `bin[23]`, doubled to `2 × 25` slots = `200 B/cell` when double-buffering). You fill `bin[0]`, diffuse it into `bin[1]`, diffuse `bin[1]` into `bin[2]`, and only at the very end walk down all 24 boxes to add up the young total $L$ (`bins 0..11`) and the grand total $T$ (`bins 0..23`).
+
+   Two tiny observations let us throw away 22 of those 24 boxes:
+   - **Only two adjacent bins are ever active at once:** When computing `bin[5]`, you *only* read from `bin[4]`—you never touch `bin[0..3]` again during diffusion. So instead of 24 boxes, you only need **two reusable scalar bowls**, `bin_a` (`4 B`) and `bin_b` (`4 B`), playing leapfrog: hop `0` reads `bin_a` (`bin 0`) and writes `bin_b` (`bin 1`); hop `1` reads `bin_b` (`bin 1`) and overwrites `bin_a` (`bin 2`); hop `2` overwrites `bin_b` (`bin 3`), and so on.
+   - **Fold each residual into two running totals *before* overwriting its bowl:** You might ask: *"If hop 1 overwrites `bin_a`, don't we lose `bin 0`'s 5% residual before the final decision?"* Not if we add it immediately! Remember that at the end of the step, we never care about `bin[0]`, `bin[1]`, or `bin[17]` individually—we only ever **sum** them into $L$ and $T$. Addition doesn't care whether you sum all 24 residuals at the end or fold each one into a running `vec2f(lower_sum, total_sum)` accumulator (`8 B`) the instant that hop runs:
+
+   <div class="table-wrap">
+     <table>
+       <thead>
+         <tr>
+           <th>Pass</th>
+           <th>Reads</th>
+           <th>Writes</th>
+           <th>Folded into <code>accum</code> (8 B)</th>
+         </tr>
+       </thead>
+       <tbody>
+         <tr>
+           <td><code>init_step</code></td>
+           <td><code>state</code></td>
+           <td><code>bin_a</code> &larr; bin 0</td>
+           <td>reset <code>lower = 0, total = 0</code></td>
+         </tr>
+         <tr>
+           <td><code>hop 0</code> (young)</td>
+           <td><code>bin_a</code> (bin 0)</td>
+           <td><code>bin_b</code> &larr; bin 1</td>
+           <td><code>lower += res(0)</code>, <code>total += res(0)</code></td>
+         </tr>
+         <tr>
+           <td><code>hop 1</code> (young)</td>
+           <td><code>bin_b</code> (bin 1)</td>
+           <td><code>bin_a</code> &larr; bin 2</td>
+           <td><code>lower += res(1)</code>, <code>total += res(1)</code></td>
+         </tr>
+         <tr>
+           <td><code>hop 12..22</code> (old)</td>
+           <td>alternating</td>
+           <td>alternating</td>
+           <td><code>total += res(t)</code> <em>only</em> (skip <code>lower</code>)</td>
+         </tr>
+         <tr>
+           <td><code>transition_step</code></td>
+           <td>final bowl (bin 23)</td>
+           <td><code>state</code> &amp; <code>colors</code></td>
+           <td><code>total += bin 23</code>, then test <code>lower &gt; m &middot; total</code></td>
+         </tr>
+       </tbody>
+     </table>
+   </div>
+
+   Total working memory per cell: `bin_a` (`4 B`) + `bin_b` (`4 B`) + `accum` (`8 B`) = **16 B/cell**—a **12.5×** VRAM reduction with the *exact* same mathematical result.
+3. **Single-submit command encoding:** Rather than returning to JavaScript after each diffusion hop, `GpuHexEngine.step()` records `init_step`, all 23 alternating `diffuse_step` passes (ping-ponging `bin_a ⇄ bin_b`), and the final `transition_step` into **one `GPUCommandEncoder`** and calls `device.queue.submit()` once. All 25 passes execute back-to-back directly on the GPU with zero CPU↔GPU stalls.
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Benchmark / Resource</th>
+        <th>Naive Approach</th>
+        <th>HexGrid Architecture</th>
+        <th>Improvement</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Ishida (2020) 100×100 (24 bins)</strong></td>
+        <td>26 – 160 ms/step (allocating CPU scatter)</td>
+        <td><strong>1.07 ms/step</strong> (CPU gather) · <strong>60 FPS</strong> (WebGPU)</td>
+        <td><strong>24× – 150×</strong> CPU</td>
+      </tr>
+      <tr>
+        <td><strong>Ishida (2020) memory / cell</strong></td>
+        <td>200 B (<code>2 × 25</code> full bin buffers)</td>
+        <td><strong>16 B</strong> (GPU streaming gather)</td>
+        <td><strong>12.5× less VRAM</strong></td>
+      </tr>
+      <tr>
+        <td><strong>Young (1984) r=1..10 VRAM loads / cell</strong></td>
+        <td>330 global reads/cell (direct ring walk)</td>
+        <td><strong>~12.25 global reads/cell</strong> (8×8 tiled SRAM)</td>
+        <td><strong>~27× less bandwidth</strong></td>
+      </tr>
+      <tr>
+        <td><strong>Render geometry (512×512 grid)</strong></td>
+        <td>4,718,592 vertices/frame (instanced hex mesh)</td>
+        <td><strong>3 vertices/frame</strong> (analytic fullscreen)</td>
+        <td><strong>1,572,864× fewer verts</strong></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+</section>

@@ -1,0 +1,419 @@
+---
+/**
+ * Two-panel GPU compute diagram for Zero-Atomic Streaming Gather (ishida_gather.wgsl):
+ *   Left:  Scatter (7 threads contending via atomicAdd) vs. Gather (1 thread pulling 7 read-only inputs -> exclusive write)
+ *   Right: Streaming 24-bin ping-pong wave (bin_a <-> bin_b + vec2f accum = 16 B/cell) in a single GPU command submit
+ */
+---
+
+<figure class="gath-fig" id="hex-gather-diagram">
+  <div class="gath-grid">
+    {/* Panel 1: Scatter vs Gather */}
+    <div class="gath-panel">
+      <div class="gath-cap">1. Scatter (Atomics) &rarr; Gather (Lock-Free)</div>
+      <svg viewBox="0 0 280 226" role="img" aria-label="Comparison of scatter with atomic write contention versus lock-free gather">
+        {/* Top box: Naive Scatter */}
+        <rect x="12" y="10" width="256" height="94" rx="7" class="box-bad" />
+        <text x="22" y="26" class="hdr-bad">Naive Scatter (Push) &mdash; Write Contention</text>
+
+        {/* 6 outer circles pushing inward to 1 target */}
+        {[
+          [66, 62], [86, 40], [120, 40], [140, 62], [120, 84], [86, 84],
+        ].map(([x, y]) => {
+          const dx = 103 - x;
+          const dy = 62 - y;
+          const len = Math.hypot(dx, dy);
+          const ux = dx / len;
+          const uy = dy / len;
+          const x1 = x + ux * 9;
+          const y1 = y + uy * 9;
+          const x2 = 103 - ux * 13;
+          const y2 = 62 - uy * 13;
+          return (
+            <g>
+              <circle cx={x} cy={y} r="7.5" class="node-src" />
+              <line x1={x1.toFixed(1)} y1={y1.toFixed(1)} x2={x2.toFixed(1)} y2={y2.toFixed(1)} class="arr-bad" />
+            </g>
+          );
+        })}
+        <circle cx="103" cy="62" r="11" class="node-clash" />
+        <text x="103" y="65.5" text-anchor="middle" class="clash-txt">!</text>
+
+        <text x="160" y="50" class="side-strong">7 threads write to</text>
+        <text x="160" y="62" class="side-strong">the SAME address</text>
+        <text x="160" y="77" class="side-bad">Requires atomicAdd()</text>
+        <text x="160" y="90" class="side-muted">Stalls GPU warps</text>
+
+        {/* Bottom box: Streaming Gather */}
+        <rect x="12" y="116" width="256" height="98" rx="7" class="box-good" />
+        <text x="22" y="132" class="hdr-good">HexGrid Gather (Pull) &mdash; Zero Atomics</text>
+
+        {/* 6 outer read-only circles pulled by 1 owner thread */}
+        {[
+          [66, 170], [86, 148], [120, 148], [140, 170], [120, 192], [86, 192],
+        ].map(([x, y]) => {
+          const dx = 103 - x;
+          const dy = 170 - y;
+          const len = Math.hypot(dx, dy);
+          const ux = dx / len;
+          const uy = dy / len;
+          const x1 = x + ux * 9;
+          const y1 = y + uy * 9;
+          const x2 = 103 - ux * 13;
+          const y2 = 170 - uy * 13;
+          return (
+            <g>
+              <circle cx={x} cy={y} r="7.5" class="node-ro" />
+              <line x1={x1.toFixed(1)} y1={y1.toFixed(1)} x2={x2.toFixed(1)} y2={y2.toFixed(1)} class="arr-good" />
+            </g>
+          );
+        })}
+        <circle cx="103" cy="170" r="11" class="node-own" />
+        <text x="103" y="173.5" text-anchor="middle" class="own-txt">i</text>
+
+        <text x="156" y="156" class="side-strong">Thread i reads 7</text>
+        <text x="156" y="168" class="side-strong">inputs (read-only)</text>
+        <text x="156" y="183" class="side-good">Writes bin_out[i] only</text>
+        <text x="156" y="196" class="side-muted">100% lock-free parallel</text>
+      </svg>
+    </div>
+
+    {/* Panel 2: Streaming 24-Bin Pipeline */}
+    <div class="gath-panel">
+      <div class="gath-cap">2. Streaming 24 Bins in 16 B/cell (1 GPU Submit)</div>
+      <svg viewBox="0 0 280 226" role="img" aria-label="Streaming ping-pong pipeline folding 24 diffusion bins into two 4-byte buffers plus an 8-byte vec2f accumulator in one GPU command submission">
+        {/* Top bar: Single GPUCommandEncoder bracket */}
+        <rect x="10" y="10" width="260" height="162" rx="8" class="enc-frame" />
+        <text x="140" y="25" text-anchor="middle" class="enc-lbl">Single GPUCommandEncoder (zero CPU readback)</text>
+
+        {/* Pass 1: init_step */}
+        <rect x="20" y="34" width="60" height="44" rx="5" class="pass-box pass-init" />
+        <text x="50" y="52" text-anchor="middle" class="pass-name">init_step</text>
+        <text x="50" y="64" text-anchor="middle" class="pass-sub">seed bin 0</text>
+        <text x="50" y="73" text-anchor="middle" class="pass-sub">clear acc</text>
+
+        {/* Arrow init -> diffuse */}
+        <line x1="80" y1="56" x2="94" y2="56" class="flow-line" />
+        <polygon points="97,56 91,52.5 91,59.5" class="flow-head" />
+
+        {/* Pass 2: diffuse_step x23 ping-pong */}
+        <rect x="97" y="34" width="102" height="44" rx="5" class="pass-box pass-diff" />
+        <text x="148" y="50" text-anchor="middle" class="pass-name-em">diffuse &times; 23</text>
+        <text x="148" y="63" text-anchor="middle" class="pass-mono">bin_a &harr; bin_b</text>
+        <text x="148" y="73" text-anchor="middle" class="pass-sub">ping-pong wave</text>
+
+        {/* Arrow diffuse -> transition */}
+        <line x1="199" y1="56" x2="213" y2="56" class="flow-line" />
+        <polygon points="216,56 210,52.5 210,59.5" class="flow-head" />
+
+        {/* Pass 3: transition_step */}
+        <rect x="216" y="34" width="46" height="44" rx="5" class="pass-box pass-trans" />
+        <text x="239" y="52" text-anchor="middle" class="pass-name">decide</text>
+        <text x="239" y="64" text-anchor="middle" class="pass-sub">L vs m&middot;T</text>
+        <text x="239" y="73" text-anchor="middle" class="pass-sub">&rarr; RGB</text>
+
+        {/* Down arrow from diffuse -> streaming accum */}
+        <line x1="148" y1="78" x2="148" y2="96" class="flow-line" />
+        <polygon points="148,99 144.5,93 151.5,93" class="flow-head" />
+
+        {/* Memory footprint box inside encoder */}
+        <rect x="20" y="99" width="242" height="63" rx="6" class="mem-box" />
+        <text x="30" y="114" class="mem-hdr">Total Per-Cell Working Memory: 16 bytes (12.5&times; smaller)</text>
+
+        {/* 4 memory slots */}
+        <rect x="30" y="122" width="52" height="28" rx="4" class="slot-bin" />
+        <text x="56" y="135" text-anchor="middle" class="slot-lbl">bin_a</text>
+        <text x="56" y="145" text-anchor="middle" class="slot-sz">4 B (f32)</text>
+
+        <rect x="88" y="122" width="52" height="28" rx="4" class="slot-bin" />
+        <text x="114" y="135" text-anchor="middle" class="slot-lbl">bin_b</text>
+        <text x="114" y="145" text-anchor="middle" class="slot-sz">4 B (f32)</text>
+
+        <rect x="148" y="122" width="104" height="28" rx="4" class="slot-acc" />
+        <text x="200" y="135" text-anchor="middle" class="slot-lbl-em">accum (vec2f)</text>
+        <text x="200" y="145" text-anchor="middle" class="slot-sz">8 B: lower + total</text>
+
+        {/* Comparison footer */}
+        <text x="140" y="194" text-anchor="middle" class="foot-muted">Full 2 &times; 25 bin table: 200 B/cell</text>
+        <text x="140" y="210" text-anchor="middle" class="foot-em">16 B/cell &middot; 25 passes in 1 submit &middot; 60 FPS</text>
+      </svg>
+    </div>
+  </div>
+
+  <figcaption>
+    <strong>Why Ishida (2020) runs at 60&nbsp;FPS on WebGPU:</strong> Inverting token scatter into a 7-way read-only gather removes every atomic lock, while folding each bin&rsquo;s residual straight into a running <code>vec2f(lower, total)</code> accumulator replaces a 200&nbsp;B/cell histogram with just 16&nbsp;B/cell&mdash;all dispatched inside a single GPU command buffer.
+  </figcaption>
+</figure>
+
+<style>
+  .gath-fig {
+    margin: 1.35rem 0 1.7rem;
+  }
+
+  .gath-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.9rem;
+  }
+
+  .gath-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0.82rem 0.88rem 0.72rem;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .gath-cap {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--ink-muted);
+    margin-bottom: 0.4rem;
+  }
+
+  .gath-panel svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .box-bad {
+    fill: color-mix(in srgb, var(--crimson) 7%, transparent);
+    stroke: color-mix(in srgb, var(--crimson) 38%, transparent);
+    stroke-width: 1.2;
+  }
+
+  .box-good {
+    fill: color-mix(in srgb, var(--emerald) 7%, transparent);
+    stroke: color-mix(in srgb, var(--emerald) 42%, transparent);
+    stroke-width: 1.2;
+  }
+
+  .hdr-bad {
+    font-family: var(--sans);
+    font-size: 9.5px;
+    font-weight: 700;
+    fill: var(--crimson);
+  }
+
+  .hdr-good {
+    font-family: var(--sans);
+    font-size: 9.5px;
+    font-weight: 700;
+    fill: var(--emerald);
+  }
+
+  .node-src {
+    fill: var(--surface-alt);
+    stroke: color-mix(in srgb, var(--crimson) 55%, transparent);
+    stroke-width: 1.2;
+  }
+
+  .node-clash {
+    fill: color-mix(in srgb, var(--crimson) 24%, transparent);
+    stroke: var(--crimson);
+    stroke-width: 1.8;
+  }
+
+  .clash-txt {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 800;
+    fill: var(--crimson);
+  }
+
+  .arr-bad {
+    stroke: var(--crimson);
+    stroke-width: 1.4;
+    stroke-dasharray: 2.5 2;
+  }
+
+  .node-ro {
+    fill: var(--surface-alt);
+    stroke: color-mix(in srgb, var(--accent) 55%, transparent);
+    stroke-width: 1.2;
+  }
+
+  .node-own {
+    fill: color-mix(in srgb, var(--emerald) 24%, transparent);
+    stroke: var(--emerald);
+    stroke-width: 1.8;
+  }
+
+  .own-txt {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 800;
+    fill: var(--emerald);
+  }
+
+  .arr-good {
+    stroke: var(--emerald);
+    stroke-width: 1.6;
+  }
+
+  .side-strong {
+    font-family: var(--sans);
+    font-size: 9px;
+    font-weight: 700;
+    fill: var(--ink-strong);
+  }
+
+  .side-bad {
+    font-family: var(--mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    fill: var(--crimson);
+  }
+
+  .side-good {
+    font-family: var(--mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    fill: var(--emerald);
+  }
+
+  .side-muted {
+    font-family: var(--sans);
+    font-size: 8.5px;
+    fill: var(--ink-muted);
+  }
+
+  .enc-frame {
+    fill: color-mix(in srgb, var(--accent) 5%, transparent);
+    stroke: color-mix(in srgb, var(--accent) 40%, transparent);
+    stroke-width: 1.25;
+    stroke-dasharray: 4 3;
+  }
+
+  .enc-lbl {
+    font-family: var(--mono);
+    font-size: 8.3px;
+    font-weight: 700;
+    fill: var(--accent);
+  }
+
+  .pass-box {
+    stroke-width: 1.25;
+  }
+
+  .pass-init, .pass-trans {
+    fill: var(--surface-alt);
+    stroke: var(--border-strong);
+  }
+
+  .pass-diff {
+    fill: color-mix(in srgb, var(--emerald) 12%, transparent);
+    stroke: var(--emerald);
+  }
+
+  .pass-name {
+    font-family: var(--mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    fill: var(--ink-strong);
+  }
+
+  .pass-name-em {
+    font-family: var(--mono);
+    font-size: 9px;
+    font-weight: 700;
+    fill: var(--emerald);
+  }
+
+  .pass-mono {
+    font-family: var(--mono);
+    font-size: 8.2px;
+    font-weight: 700;
+    fill: var(--ink-strong);
+  }
+
+  .pass-sub {
+    font-family: var(--sans);
+    font-size: 7.8px;
+    fill: var(--ink-muted);
+  }
+
+  .flow-line {
+    stroke: var(--ink-muted);
+    stroke-width: 1.4;
+  }
+
+  .flow-head {
+    fill: var(--ink-muted);
+  }
+
+  .mem-box {
+    fill: var(--surface-alt);
+    stroke: var(--border-strong);
+    stroke-width: 1;
+  }
+
+  .mem-hdr {
+    font-family: var(--sans);
+    font-size: 8.6px;
+    font-weight: 700;
+    fill: var(--ink-strong);
+  }
+
+  .slot-bin {
+    fill: color-mix(in srgb, var(--accent) 12%, transparent);
+    stroke: color-mix(in srgb, var(--accent) 55%, transparent);
+    stroke-width: 1;
+  }
+
+  .slot-acc {
+    fill: color-mix(in srgb, var(--emerald) 14%, transparent);
+    stroke: var(--emerald);
+    stroke-width: 1.1;
+  }
+
+  .slot-lbl {
+    font-family: var(--mono);
+    font-size: 8.4px;
+    font-weight: 700;
+    fill: var(--accent);
+  }
+
+  .slot-lbl-em {
+    font-family: var(--mono);
+    font-size: 8.4px;
+    font-weight: 700;
+    fill: var(--emerald);
+  }
+
+  .slot-sz {
+    font-family: var(--sans);
+    font-size: 7.4px;
+    fill: var(--ink-muted);
+  }
+
+  .foot-muted {
+    font-family: var(--sans);
+    font-size: 8.8px;
+    fill: var(--ink-muted);
+  }
+
+  .foot-em {
+    font-family: var(--mono);
+    font-size: 8.8px;
+    font-weight: 700;
+    fill: var(--emerald);
+  }
+
+  .gath-fig figcaption {
+    margin-top: 0.7rem;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: var(--ink-muted);
+  }
+
+  @media (max-width: 780px) {
+    .gath-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

@@ -1,0 +1,289 @@
+---
+const base = import.meta.env.BASE_URL;
+
+interface IshidaItem {
+  presetId: string;
+  num: string;
+  title: string;
+  tag: string;
+  note: string;
+  image: string;
+}
+
+const items: IshidaItem[] = [
+  {
+    presetId: 'ishida-embryo-bloom',
+    num: '01',
+    title: 'Hex Embryo Bloom',
+    tag: 'rosette · B=24 · res=0.07 · m=0.66',
+    note: 'A 7-cell rosette buds symmetrically outward into a 6-fold snowflake labyrinth.',
+    image: `${base}hexgrid/ishida-zoo/embryo-bloom.png`,
+  },
+  {
+    presetId: 'ishida-coral-mandala',
+    num: '02',
+    title: 'Branching Coral Mandala',
+    tag: 'rosette · B=24 · res=0.07 · m=0.72',
+    note: 'Nudging m from 0.66 to 0.72 splits the bloom into delicate 6-fold aqua coral arms.',
+    image: `${base}hexgrid/ishida-zoo/coral-mandala.png`,
+  },
+  {
+    presetId: 'ishida-bilateral-mitosis',
+    num: '03',
+    title: 'Bilateral Mitosis',
+    tag: '2×2 seed · B=24 · res=0.09 · m=0.72',
+    note: 'An asymmetric 2×2 seed breaks 6-fold symmetry into warm bilateral brain-coral lobes.',
+    image: `${base}hexgrid/ishida-zoo/bilateral-mitosis.png`,
+  },
+  {
+    presetId: 'ishida-emerald-filigree',
+    num: '04',
+    title: 'Compact Emerald Filigree',
+    tag: '2×2 seed · B=16 · res=0.08 · m=0.46',
+    note: 'Shortening diffusion to 15 hops weaves a tight radiolarian-like emerald filigree.',
+    image: `${base}hexgrid/ishida-zoo/emerald-filigree.png`,
+  },
+  {
+    presetId: 'ishida-micro-maze',
+    num: '05',
+    title: 'Fine Token Micro-Maze',
+    tag: 'sparse · B=12 · 11 hops · m=0.48',
+    note: 'Shortest diffusion horizon produces crisp high-frequency violet micro-stippling.',
+    image: `${base}hexgrid/ishida-zoo/micro-maze.png`,
+  },
+  {
+    presetId: 'ishida-token-labyrinth',
+    num: '06',
+    title: 'Token-Exchange Labyrinth',
+    tag: 'sparse · B=24 · 23 hops · m=0.48',
+    note: 'Classic Turing labyrinth with glowing diffusion halos—purely from 1-hop token passing.',
+    image: `${base}hexgrid/ishida-zoo/token-labyrinth.png`,
+  },
+  {
+    presetId: 'ishida-velvet-coral',
+    num: '07',
+    title: 'Broad Velvet Coral',
+    tag: 'sparse · B=36 · 35 hops · m=0.56',
+    note: 'Extending diffusion to 35 hops scales up the morphogen wavelength into broad coral.',
+    image: `${base}hexgrid/ishida-zoo/velvet-coral.png`,
+  },
+  {
+    presetId: 'ishida-token-pores',
+    num: '08',
+    title: 'Inverted Token Pores',
+    tag: 'sparse · B=24 · low m=0.38',
+    note: 'Lowering the morphogenesis threshold carves dark pores inside a glowing seafoam sea.',
+    image: `${base}hexgrid/ishida-zoo/token-pores.png`,
+  },
+  {
+    presetId: 'ishida-stochastic-amoeba',
+    num: '09',
+    title: 'Stochastic-Walk Amoeba',
+    tag: '2×2 · random walk · ff31916 mode',
+    note: 'Original stochastic hop mode: noisy walks break crystal symmetry into organic clumps.',
+    image: `${base}hexgrid/ishida-zoo/stochastic-amoeba.png`,
+  },
+];
+---
+
+<figure class="iz-zoo" id="hex-ishida-showcase">
+  <div class="iz-head">
+    <span class="iz-kicker">Field Guide · Ishida (2020) Token Diffusion</span>
+    <span class="iz-hint">Embryonic blooms, wavelength scaling (B=12→36) &amp; stochastic walks</span>
+  </div>
+
+  <div class="iz-grid">
+    {items.map((item) => (
+      <article class="iz-card">
+        <div class="iz-media">
+          <img src={item.image} alt={`${item.title} (${item.tag})`} loading="lazy" width="420" height="420" />
+        </div>
+        <div class="iz-body">
+          <div class="iz-title-row">
+            <h4><span class="iz-num">{item.num}</span> {item.title}</h4>
+            <code class="iz-tag">{item.tag}</code>
+          </div>
+          <p>{item.note}</p>
+          <button type="button" class="iz-launch-btn" data-launch-preset={item.presetId}>
+            Load in Live Lab &uarr;
+          </button>
+        </div>
+      </article>
+    ))}
+  </div>
+
+  <figcaption>
+    Tiles 01&ndash;04 grow radially from tiny center seeds via zero-atomic streaming gather;
+    Tiles 05&ndash;08 sweep diffusion depth (<code>B = 12, 24, 36</code>) and threshold <code>m</code> across random noise;
+    Tile 09 toggles the original stochastic random-walk clumping. Every plate loads directly into the live WebGPU lab above.
+  </figcaption>
+</figure>
+
+<script is:inline>
+  (function () {
+    var root = document.getElementById('hex-ishida-showcase');
+    if (!root) return;
+    root.querySelectorAll('[data-launch-preset]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var pid = btn.getAttribute('data-launch-preset');
+        if (!pid) return;
+        window.dispatchEvent(new CustomEvent('hexgrid-load-preset', { detail: { presetId: pid } }));
+      });
+    });
+  })();
+</script>
+
+<style>
+  .iz-zoo {
+    margin: 1.35rem 0 2.1rem;
+    padding: 1rem 1.05rem 1.05rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .iz-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.4rem 1rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .iz-kicker {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+
+  .iz-hint {
+    font-family: var(--sans);
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+  }
+
+  .iz-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.85rem;
+  }
+
+  .iz-card {
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    transition: border-color 140ms ease;
+  }
+
+  .iz-card:hover {
+    border-color: var(--border-strong);
+  }
+
+  .iz-media {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    background: #07090d;
+    overflow: hidden;
+  }
+
+  .iz-media img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+  }
+
+  .iz-body {
+    padding: 0.65rem 0.72rem 0.72rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    flex: 1;
+  }
+
+  .iz-title-row {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.26rem;
+  }
+
+  .iz-body h4 {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: 0.9rem;
+    line-height: 1.25;
+    color: var(--ink-strong);
+  }
+
+  .iz-num {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--ink-muted);
+    margin-right: 0.15rem;
+  }
+
+  .iz-tag {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    padding: 1px 5px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  .iz-body p {
+    margin: 0 !important;
+    font-size: 0.76rem;
+    line-height: 1.45;
+    color: var(--ink-muted);
+    flex: 1;
+  }
+
+  .iz-launch-btn {
+    margin-top: 0.35rem;
+    align-self: flex-start;
+    appearance: none;
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    color: var(--accent);
+    border-radius: 6px;
+    padding: 0.24rem 0.56rem;
+    font-family: var(--sans);
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .iz-launch-btn:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+
+  .iz-zoo figcaption {
+    margin-top: 0.8rem;
+    font-size: 0.8rem;
+    line-height: 1.5;
+    color: var(--ink-muted);
+  }
+
+  @media (max-width: 820px) {
+    .iz-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 520px) {
+    .iz-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

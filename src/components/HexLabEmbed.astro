@@ -1,0 +1,182 @@
+---
+const base = import.meta.env.BASE_URL;
+const appUrl = `${base}hexgrid/app/index.html`;
+
+const quickPresets = [
+  { id: 'young-1984-v3', label: 'Young (1984) Labyrinth' },
+  { id: 'ishida-2020-default', label: 'Ishida (2020) Morphogenesis' },
+  { id: 'another-lenia', label: 'Hex Ring-Lenia' },
+  { id: 'smooth-hex-lenia', label: 'Smooth Gaussian Lenia' },
+  { id: 'rgb-ca', label: 'RGB Hex Mandala' },
+  { id: 'first-ca', label: 'First Hex CA' },
+];
+---
+
+<div class="hex-lab-widget" id="hex-lab-widget" data-app-url={appUrl}>
+  <div class="hex-lab-bar">
+    <div class="hex-lab-pills" role="group" aria-label="Quick presets">
+      {quickPresets.map((p, idx) => (
+        <button
+          type="button"
+          class:list={['hex-pill', idx === 0 && 'active']}
+          data-preset-id={p.id}
+        >
+          {p.label}
+        </button>
+      ))}
+    </div>
+    <a
+      id="hex-lab-fullscreen"
+      class="hex-open-btn"
+      href={`${appUrl}?preset=young-1984-v3`}
+      target="_blank"
+      rel="noopener"
+    >
+      Open Fullscreen &#8599;
+    </a>
+  </div>
+
+  <div class="hex-lab-frame">
+    <iframe
+      id="hex-lab-iframe"
+      src={`${appUrl}?preset=young-1984-v3`}
+      title="HexGrid live WebGPU morphogenesis lab"
+      loading="lazy"
+    ></iframe>
+  </div>
+
+  <p class="hex-lab-caption">
+    Live WebGPU compute &amp; analytic hex renderer running directly in your browser (with automatic Canvas2D fallback if WebGPU is unavailable). Hover any cell to inspect its inner/outer rings, drag to paint perturbations, or tweak parameters live.
+  </p>
+</div>
+
+<script is:inline>
+  (function () {
+    var root = document.getElementById('hex-lab-widget');
+    if (!root) return;
+    var baseUrl = root.getAttribute('data-app-url') || '';
+    var iframe = document.getElementById('hex-lab-iframe');
+    var fullLink = document.getElementById('hex-lab-fullscreen');
+    var pills = root.querySelectorAll('.hex-pill');
+
+    function selectPreset(presetId) {
+      if (!iframe) return;
+      var url = baseUrl + '?preset=' + encodeURIComponent(presetId);
+      iframe.src = url;
+      if (fullLink) fullLink.href = url;
+      pills.forEach(function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-preset-id') === presetId);
+      });
+    }
+
+    pills.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var pid = btn.getAttribute('data-preset-id');
+        if (pid) selectPreset(pid);
+      });
+    });
+
+    // Listen for gallery "Load in Live Lab" triggers
+    window.addEventListener('hexgrid-load-preset', function (ev) {
+      var pid = ev && ev.detail && ev.detail.presetId;
+      if (!pid) return;
+      selectPreset(pid);
+      var labSection = document.getElementById('lab');
+      if (labSection) labSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  })();
+</script>
+
+<style>
+  .hex-lab-widget {
+    margin: 1.4rem 0 1.8rem;
+  }
+
+  .hex-lab-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    margin-bottom: 0.7rem;
+  }
+
+  .hex-lab-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .hex-pill {
+    appearance: none;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    color: var(--ink-muted);
+    border-radius: 999px;
+    padding: 0.3rem 0.72rem;
+    font-family: var(--sans);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+
+  .hex-pill:hover {
+    color: var(--ink);
+    border-color: var(--border-strong);
+  }
+
+  .hex-pill.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
+  }
+
+  .hex-open-btn {
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.3rem 0.7rem;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong) !important;
+    color: var(--ink) !important;
+    white-space: nowrap;
+  }
+
+  .hex-open-btn:hover {
+    color: var(--accent) !important;
+    border-color: var(--accent) !important;
+  }
+
+  .hex-lab-frame {
+    position: relative;
+    width: 100%;
+    height: 620px;
+    background: #090b10;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 8px 24px rgba(15, 18, 24, 0.12);
+  }
+
+  .hex-lab-frame iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+
+  .hex-lab-caption {
+    margin: 0.65rem 0 0 !important;
+    font-size: 0.84rem;
+    color: var(--ink-muted);
+    line-height: 1.5;
+  }
+
+  @media (max-width: 720px) {
+    .hex-lab-frame {
+      height: 540px;
+    }
+  }
+</style>
