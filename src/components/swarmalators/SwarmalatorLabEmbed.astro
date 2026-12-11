@@ -1,0 +1,193 @@
+---
+const base = import.meta.env.BASE_URL;
+const appUrl = `${base}swarmalators/app/index.html`;
+
+const quickPresets = [
+  { id: 'rainbow-ring', label: 'Rainbow Ring' },
+  { id: 'fractured', label: 'Fractured' },
+  { id: 'dancing-circus', label: 'Dancing Circus' },
+  { id: 'uniform-blob', label: 'Uniform Blob' },
+  { id: 'makes-me-dizzy', label: 'Chiral Lag (α)' },
+  { id: 'symmetric-species', label: '2-Species Dance' },
+  { id: 'predator-prey', label: 'Predator–Prey' },
+  { id: 'three-species-chain', label: '3-Species Chain' },
+];
+const defaultPreset = quickPresets[0].id;
+---
+
+<div class="sw-lab-widget" id="sw-lab-widget" data-app-url={appUrl}>
+  <div class="sw-lab-bar">
+    <div class="sw-lab-pills" role="group" aria-label="Quick presets">
+      {quickPresets.map((p, idx) => (
+        <button
+          type="button"
+          class:list={['sw-pill', idx === 0 && 'active']}
+          data-preset-id={p.id}
+        >
+          {p.label}
+        </button>
+      ))}
+    </div>
+    <a
+      id="sw-lab-fullscreen"
+      class="sw-open-btn"
+      href={`${appUrl}?preset=${defaultPreset}`}
+      target="_blank"
+      rel="noopener"
+    >
+      Open Fullscreen &#8599;
+    </a>
+  </div>
+
+  <div class="sw-lab-frame">
+    <iframe
+      id="sw-lab-iframe"
+      src={`${appUrl}?preset=${defaultPreset}&embed=1`}
+      title="Swarmalators live WebGPU compute laboratory"
+      loading="lazy"
+    ></iframe>
+  </div>
+
+  <p class="sw-lab-caption">
+    Live Three.js WebGPU/TSL compute simulation (128-particle workgroup shared-memory tiling, with automatic WebGL2 fallback). Drag to orbit in 3D, scroll to zoom, or click <strong>Controls</strong> inside the viewport to edit matrices, phase lag &alpha;, and particle counts up to 25,000.
+  </p>
+</div>
+
+<script is:inline>
+  (function () {
+    var root = document.getElementById('sw-lab-widget');
+    if (!root) return;
+    var baseUrl = root.getAttribute('data-app-url') || '';
+    var iframe = document.getElementById('sw-lab-iframe');
+    var fullLink = document.getElementById('sw-lab-fullscreen');
+    var pills = root.querySelectorAll('.sw-pill');
+
+    function selectPreset(presetId) {
+      if (fullLink) fullLink.href = baseUrl + '?preset=' + encodeURIComponent(presetId);
+      pills.forEach(function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-preset-id') === presetId);
+      });
+      if (iframe && iframe.contentWindow) {
+        iframe.contentWindow.postMessage({ type: 'swarmalators-preset', preset: presetId }, '*');
+      } else if (iframe) {
+        iframe.src = baseUrl + '?preset=' + encodeURIComponent(presetId) + '&embed=1';
+      }
+    }
+
+    pills.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var pid = btn.getAttribute('data-preset-id');
+        if (pid) selectPreset(pid);
+      });
+    });
+
+    window.addEventListener('swarmalators-load-preset', function (ev) {
+      var pid = ev && ev.detail && ev.detail.preset;
+      if (!pid) return;
+      selectPreset(pid);
+      var labSection = document.getElementById('lab');
+      if (labSection) labSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    window.addEventListener('craftlinks-theme-change', function (ev) {
+      var theme = ev && ev.detail && ev.detail.theme;
+      if (theme && iframe && iframe.contentWindow) {
+        iframe.contentWindow.postMessage({ type: 'swarmalators-theme', theme: theme }, '*');
+      }
+    });
+  })();
+</script>
+
+<style>
+  .sw-lab-widget {
+    margin: 1.4rem 0 1.8rem;
+  }
+
+  .sw-lab-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    margin-bottom: 0.7rem;
+  }
+
+  .sw-lab-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .sw-pill {
+    appearance: none;
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    color: var(--ink-muted);
+    border-radius: 999px;
+    padding: 0.3rem 0.72rem;
+    font-family: var(--sans);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+
+  .sw-pill:hover {
+    color: var(--ink);
+    border-color: var(--border-strong);
+  }
+
+  .sw-pill.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
+  }
+
+  .sw-open-btn {
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.3rem 0.7rem;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border-strong) !important;
+    color: var(--ink) !important;
+    white-space: nowrap;
+  }
+
+  .sw-open-btn:hover {
+    color: var(--accent) !important;
+    border-color: var(--accent) !important;
+  }
+
+  .sw-lab-frame {
+    position: relative;
+    width: 100%;
+    height: 620px;
+    background: #0b0d11;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 8px 24px rgba(15, 18, 24, 0.12);
+  }
+
+  .sw-lab-frame iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+
+  .sw-lab-caption {
+    margin: 0.65rem 0 0 !important;
+    font-size: 0.84rem;
+    color: var(--ink-muted);
+    line-height: 1.5;
+  }
+
+  @media (max-width: 720px) {
+    .sw-lab-frame {
+      height: 540px;
+    }
+  }
+</style>

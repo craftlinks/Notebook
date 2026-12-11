@@ -1,0 +1,346 @@
+---
+// Interactive clickable (J, K) phase diagram of O'Keeffe, Hong & Strogatz (2017)
+// Dispatches `swarmalators-load-preset` to jump directly into the live WebGPU lab.
+---
+
+<div class="swd-widget" id="sw-diagram-widget">
+  <div class="swd-head">
+    <div>
+      <div class="swd-kicker">Interactive Phase Map · O'Keeffe, Hong &amp; Strogatz (2017)</div>
+      <div class="swd-title">The Five Collective States in the (J, K) Plane</div>
+    </div>
+    <span class="swd-tip">Click any regime to inspect</span>
+  </div>
+
+  <div class="swd-body">
+    <div class="swd-svg-wrap">
+      <svg viewBox="0 0 380 265" role="img" aria-label="Swarmalator J-K phase diagram">
+        <!-- Plot frame: J in [-1, 1.2] -> x in [48, 352]; K in [-1, 1] -> y in [226, 26] -->
+        <!-- K > 0: Static Sync -->
+        <rect class="swd-region" data-state="static-sync" x="48" y="26" width="304" height="100" rx="4"></rect>
+        <text class="swd-rlabel" x="200" y="72" text-anchor="middle">Static Sync</text>
+        <text class="swd-rsub" x="200" y="88" text-anchor="middle">Uniform Blob (K &gt; 0)</text>
+
+        <!-- Static Async: left-bottom region J < ~0.2 or K < -0.75 near J<=0 -->
+        <path class="swd-region" data-state="static-async" d="M 48 126 L 186 126 L 210 226 L 48 226 Z"></path>
+        <text class="swd-rlabel" x="122" y="176" text-anchor="middle">Static Async</text>
+        <text class="swd-rsub" x="122" y="191" text-anchor="middle">Mixed disk</text>
+
+        <!-- Active Phase Wave: lower-right J > 0, K < -0.35 -->
+        <path class="swd-region" data-state="active-wave" d="M 198 166 L 352 166 L 352 226 L 210 226 Z"></path>
+        <text class="swd-rlabel" x="278" y="196" text-anchor="middle">Active Phase Wave</text>
+        <text class="swd-rsub" x="278" y="210" text-anchor="middle">Dancing Circus</text>
+
+        <!-- Splintered Phase Wave: middle-right J > 0, -0.35 < K < 0 -->
+        <path class="swd-region" data-state="splintered-wave" d="M 186 126 L 352 126 L 352 166 L 198 166 Z"></path>
+        <text class="swd-rlabel" x="272" y="146" text-anchor="middle">Splintered Wave</text>
+        <text class="swd-rsub" x="272" y="159" text-anchor="middle">Fractured clusters</text>
+
+        <!-- Static Phase Wave: K = 0, J > 0 highlighted line -->
+        <line class="swd-region swd-line" data-state="phase-wave" x1="186" y1="126" x2="352" y2="126" stroke-width="9"></line>
+
+        <!-- Axes -->
+        <line x1="48" y1="126" x2="356" y2="126" stroke="var(--ink-muted)" stroke-width="1.2" stroke-dasharray="4 3" pointer-events="none"></line>
+        <line x1="186" y1="22" x2="186" y2="230" stroke="var(--ink-muted)" stroke-width="1.2" stroke-dasharray="4 3" pointer-events="none"></line>
+        <rect x="48" y="26" width="304" height="200" fill="none" stroke="var(--border-strong)" stroke-width="1.2" pointer-events="none"></rect>
+
+        <!-- Axis Labels -->
+        <text x="200" y="254" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)" font-family="var(--sans)">J (Spatial–Phase Coupling) →</text>
+        <text x="16" y="126" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--ink)" font-family="var(--sans)" transform="rotate(-90 16 126)">K (Phase Sync) →</text>
+        <text x="52" y="241" font-size="10" fill="var(--ink-muted)" font-family="var(--mono)">−1</text>
+        <text x="186" y="241" text-anchor="middle" font-size="10" fill="var(--ink-muted)" font-family="var(--mono)">0</text>
+        <text x="348" y="241" text-anchor="end" font-size="10" fill="var(--ink-muted)" font-family="var(--mono)">+1</text>
+        <text x="42" y="32" text-anchor="end" font-size="10" fill="var(--ink-muted)" font-family="var(--mono)">+1</text>
+        <text x="42" y="129" text-anchor="end" font-size="10" fill="var(--ink-muted)" font-family="var(--mono)">0</text>
+        <text x="42" y="226" text-anchor="end" font-size="10" fill="var(--ink-muted)" font-family="var(--mono)">−1</text>
+
+        <!-- Preset dots -->
+        <circle class="swd-dot" data-state="phase-wave" cx="324" cy="126" r="6"></circle>
+        <circle class="swd-dot" data-state="static-sync" cx="200" cy="40" r="6"></circle>
+        <circle class="swd-dot" data-state="splintered-wave" cx="324" cy="142" r="6"></circle>
+        <circle class="swd-dot" data-state="active-wave" cx="324" cy="200" r="6"></circle>
+        <circle class="swd-dot" data-state="static-async" cx="120" cy="192" r="6"></circle>
+      </svg>
+    </div>
+
+    <div class="swd-card" id="swd-detail">
+      <div class="swd-card-kicker" id="swd-tag">J = 1.0, K = 0.0</div>
+      <h4 id="swd-name">Static Phase Wave (Rainbow Ring)</h4>
+      <p id="swd-desc">
+        With synchronization switched off (K = 0), phases freeze in place while J &gt; 0 pulls identically colored agents together. They sort themselves into a stationary hollow annulus where spatial angle around the ring locks cleanly to internal phase color.
+      </p>
+      <div class="swd-metrics" id="swd-metrics">
+        <span>Sync <code>R ≈ 0</code></span>
+        <span>Space–Phase <code>S ≈ 1</code></span>
+        <span>Motion: <strong>Stationary</strong></span>
+      </div>
+      <button type="button" class="swd-load-btn" id="swd-load-btn" data-preset="rainbow-ring">
+        Load in Live WebGPU Lab ↓
+      </button>
+    </div>
+  </div>
+</div>
+
+<script is:inline>
+  (function () {
+    var root = document.getElementById('sw-diagram-widget');
+    if (!root) return;
+
+    var STATES = {
+      'phase-wave': {
+        tag: 'J = 1.0, K = 0.0',
+        name: 'Static Phase Wave (Rainbow Ring)',
+        desc: 'With synchronization turned off (K = 0), each particle keeps its initial phase while J > 0 gathers like-phased neighbors together. The cloud settles into a stationary rainbow ring where position angle matches color.',
+        metrics: '<span>Sync <code>R ≈ 0</code></span><span>Space–Phase <code>S ≈ 1</code></span><span>Motion: <strong>Static</strong></span>',
+        preset: 'rainbow-ring',
+      },
+      'static-sync': {
+        tag: 'J = 0.1, K = +1.0',
+        name: 'Static Sync (Uniform Blob)',
+        desc: 'Strong positive phase coupling (K > 0) pulls every oscillator to the exact same phase. Once all colors match, spatial attraction is uniform everywhere, producing a crystal-like synchronized disk.',
+        metrics: '<span>Sync <code>R ≈ 1</code></span><span>Space–Phase <code>S ≈ 0</code></span><span>Motion: <strong>Static</strong></span>',
+        preset: 'uniform-blob',
+      },
+      'splintered-wave': {
+        tag: 'J = 1.0, K = −0.15',
+        name: 'Splintered Phase Wave (Fractured)',
+        desc: 'Gentle desynchronization (small K < 0) fractures the smooth Rainbow Ring into distinct same-color clusters—like slices of an orange—inside which agents gently jitter around their cluster centers.',
+        metrics: '<span>Sync <code>R ≈ 0</code></span><span>Space–Phase <code>S &gt; 0</code></span><span>Motion: <strong>Oscillating</strong></span>',
+        preset: 'fractured',
+      },
+      'active-wave': {
+        tag: 'J = 1.0, K = −0.75',
+        name: 'Active Phase Wave (Dancing Circus)',
+        desc: 'A perpetual frustration engine: J > 0 drags same-colored particles together, but once they get close, strong K < 0 pushes their phases apart—forcing them to migrate across the ring forever in counter-rotating streams.',
+        metrics: '<span>Sync <code>R ≈ 0</code></span><span>Space–Phase <code>0 &lt; S &lt; 1</code></span><span>Motion: <strong>Dynamic</strong></span>',
+        preset: 'dancing-circus',
+      },
+      'static-async': {
+        tag: 'J = 0.1, K = −1.0',
+        name: 'Static Async (Mixed Disk)',
+        desc: 'When phase-spatial preference J is weak and K < 0 pushes phases apart, particles spread uniformly across a stationary disk with every color thoroughly mixed together.',
+        metrics: '<span>Sync <code>R ≈ 0</code></span><span>Space–Phase <code>S ≈ 0</code></span><span>Motion: <strong>Static</strong></span>',
+        preset: 'dancing-circus',
+      },
+    };
+
+    var activeKey = 'phase-wave';
+
+    function selectState(key) {
+      var info = STATES[key];
+      if (!info) return;
+      activeKey = key;
+      root.querySelectorAll('.swd-region, .swd-dot').forEach(function (el) {
+        el.classList.toggle('active', el.getAttribute('data-state') === key);
+      });
+      document.getElementById('swd-tag').textContent = info.tag;
+      document.getElementById('swd-name').textContent = info.name;
+      document.getElementById('swd-desc').textContent = info.desc;
+      document.getElementById('swd-metrics').innerHTML = info.metrics;
+      var btn = document.getElementById('swd-load-btn');
+      btn.setAttribute('data-preset', info.preset);
+      btn.textContent = 'Load "' + info.name.split(' (')[0] + '" in Live Lab ↓';
+    }
+
+    root.querySelectorAll('.swd-region, .swd-dot').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var st = el.getAttribute('data-state');
+        if (st) selectState(st);
+      });
+    });
+
+    var loadBtn = document.getElementById('swd-load-btn');
+    loadBtn.addEventListener('click', function () {
+      var preset = loadBtn.getAttribute('data-preset');
+      if (preset) {
+        window.dispatchEvent(new CustomEvent('swarmalators-load-preset', { detail: { preset: preset } }));
+      }
+    });
+
+    selectState(activeKey);
+  })();
+</script>
+
+<style>
+  .swd-widget {
+    margin: 1.5rem 0 1.8rem;
+    padding: 1.15rem 1.25rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .swd-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.9rem;
+    padding-bottom: 0.7rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .swd-kicker {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+
+  .swd-title {
+    font-family: var(--serif);
+    font-size: 1.08rem;
+    font-weight: 700;
+    color: var(--ink-strong);
+  }
+
+  .swd-tip {
+    font-size: 0.76rem;
+    color: var(--ink-muted);
+  }
+
+  .swd-body {
+    display: grid;
+    grid-template-columns: 1.15fr 0.85fr;
+    gap: 1rem;
+    align-items: stretch;
+  }
+
+  .swd-svg-wrap {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.5rem;
+  }
+
+  .swd-svg-wrap svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .swd-region {
+    fill: var(--surface);
+    stroke: var(--border);
+    stroke-width: 1;
+    cursor: pointer;
+    transition: fill 0.14s ease, stroke 0.14s ease;
+  }
+
+  .swd-region:hover {
+    fill: var(--accent-soft);
+  }
+
+  .swd-region.active {
+    fill: var(--accent-soft);
+    stroke: var(--accent);
+    stroke-width: 1.8;
+  }
+
+  .swd-region.swd-line {
+    fill: none;
+    stroke: var(--amber);
+    stroke-opacity: 0.55;
+    stroke-linecap: round;
+  }
+
+  .swd-region.swd-line:hover,
+  .swd-region.swd-line.active {
+    stroke-opacity: 1;
+  }
+
+  .swd-dot {
+    fill: var(--accent);
+    stroke: var(--surface);
+    stroke-width: 2;
+    cursor: pointer;
+    transition: r 0.12s ease, fill 0.12s ease;
+  }
+
+  .swd-dot.active {
+    fill: var(--amber);
+  }
+
+  .swd-rlabel {
+    font-size: 11px;
+    font-weight: 700;
+    fill: var(--ink-strong);
+    pointer-events: none;
+  }
+
+  .swd-rsub {
+    font-size: 9.5px;
+    fill: var(--ink-muted);
+    pointer-events: none;
+  }
+
+  .swd-card {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 1rem 1.05rem;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .swd-card-kicker {
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--amber);
+    margin-bottom: 0.25rem;
+  }
+
+  .swd-card h4 {
+    margin: 0 0 0.5rem 0;
+    font-family: var(--serif);
+    font-size: 1.05rem;
+    color: var(--ink-strong);
+  }
+
+  .swd-card p {
+    margin: 0 0 0.85rem 0 !important;
+    font-size: 0.86rem;
+    line-height: 1.55;
+    color: var(--ink-muted);
+    flex: 1;
+  }
+
+  .swd-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.75rem;
+    font-size: 0.76rem;
+    color: var(--ink);
+    padding: 0.55rem 0;
+    margin-bottom: 0.75rem;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .swd-load-btn {
+    appearance: none;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    padding: 0.5rem 0.85rem;
+    font-family: var(--sans);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.14s ease;
+  }
+
+  .swd-load-btn:hover {
+    opacity: 0.9;
+  }
+
+  @media (max-width: 780px) {
+    .swd-body {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

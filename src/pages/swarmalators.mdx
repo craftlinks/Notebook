@@ -1,0 +1,284 @@
+---
+title: "Swarmalators: A Mathematical Primer — CraftLinks"
+description: "A novice-friendly introduction to the mathematics of swarmalators—oscillators that simultaneously swarm in space and synchronize in phase—with interactive force diagrams, phase maps, and a live 15,000-particle WebGPU lab."
+layout: "../layouts/Layout.astro"
+kicker: "Nonlinear Dynamics · Mathematical Primer"
+heroTitle: "Swarmalators: Oscillators That Sync and Swarm"
+heroSubtitle: "What happens when flocking particles carry internal clocks—and their positions and rhythms steer each other? A gentle, visual walkthrough of the equations behind O'Keeffe, Hong & Strogatz's swarmalator model, paired with a live WebGPU compute laboratory."
+meta:
+  - label: "Foundational paper"
+    value: "O'Keeffe, Hong & Strogatz (Nat. Commun. 2017)"
+    href: "https://www.nature.com/articles/s41467-017-01190-3"
+  - label: "Interactive lab"
+    value: "Open Fullscreen WebGPU App ↗"
+    href: "/Notebook/swarmalators/app/index.html"
+  - label: "Stack"
+    value: "Three.js WebGPU · TSL Workgroup Tiling"
+toc:
+  - id: "intuition"
+    label: "1. Flocks Meet Fireflies"
+  - id: "spatial"
+    label: "2. How They Move"
+  - id: "phase"
+    label: "3. How Their Clocks Sync"
+  - id: "states"
+    label: "4. The Five Collective States"
+  - id: "order"
+    label: "5. Measuring Order"
+  - id: "species"
+    label: "6. Multi-Species Matrices"
+  - id: "lab"
+    label: "7. Live WebGPU Lab"
+  - id: "gpu"
+    label: "8. Tiling O(N²) on the GPU"
+---
+
+import SwarmalatorForceExplorer from '../components/swarmalators/SwarmalatorForceExplorer.astro';
+import PhaseCouplingExplorer from '../components/swarmalators/PhaseCouplingExplorer.astro';
+import PhaseDiagramExplorer from '../components/swarmalators/PhaseDiagramExplorer.astro';
+import SwarmalatorLabEmbed from '../components/swarmalators/SwarmalatorLabEmbed.astro';
+
+<section id="intuition">
+
+## <span class="sec-num">01 · Intuition</span>When Flocks Meet Fireflies
+
+Nature is full of **collective motion**—starlings wheeling at dusk, schools of fish parting around a predator, bacteria swarming across agar. Nature is also full of **synchronization**—Southeast Asian fireflies flashing in unison, pacemaker cells beating inside a heart, audiences accidentally falling into rhythmic applause.
+
+For decades, physicists studied those two phenomena in separate boxes. Flocking models tracked *where* each agent is, while synchronization models (like the famous Kuramoto model) bolted oscillators to fixed spots and tracked only *when* they tick.
+
+In 2017, Kevin O'Keeffe, Hyunsuk Hong, and Steven Strogatz asked a disarmingly simple question: **what happens when the same particles do both at once, and the two behaviors feed back into each other?** They coined the name **swarmalators**—short for *swarming oscillators*.
+
+Real systems already behave like this:
+
+- **Magnetic colloids and micro-swimmers** whose spinning phase alters how they attract or repel neighbors in fluid.
+- **Japanese tree frogs and calling insects** that both hop around a pond and adjust the timing of their calls relative to nearby rivals.
+- **Swarms of micro-robots** coordinating both physical formation and internal communication rhythm.
+
+### Two numbers describe every agent
+
+To turn that idea into math, every swarmalator $i$ (out of $N$ total agents) carries just two pieces of state:
+
+1. **A position** $\mathbf{r}_i = (x_i, y_i, z_i)$ telling us *where* it sits in space.
+2. **An internal phase** $\theta_i \in [0, 2\pi)$ telling us *where it is in its cycle*—just like the hand of a clock running from $0^\circ$ to $360^\circ$ and wrapping smoothly back to $0^\circ$.
+
+Because angles wrap smoothly around a circle, the easiest way to *see* phase is to paint every particle with a color from the **rainbow wheel**: red at $\theta = 0$, yellow at $\pi/3$, green at $2\pi/3$, cyan at $\pi$, blue at $4\pi/3$, magenta at $5\pi/3$, and smoothly back to red at $2\pi$. Two agents with the same color are ticking in lockstep; opposite colors on the wheel ($\Delta\theta = \pi$, or $180^\circ$) are completely out of phase.
+
+<div class="callout">
+  <div class="callout-title">The Core Feedback Loop</div>
+  <p>
+    Everything strange and beautiful about swarmalators comes from one closed loop:
+    <strong>phase steers movement</strong> (your color decides whom you want to stand near), and
+    <strong>movement steers phase</strong> (standing closer to a neighbor makes their clock pull harder on yours).
+  </p>
+</div>
+
+</section>
+
+<section id="spatial">
+
+## <span class="sec-num">02 · Spatial Dynamics</span>How Swarmalators Move
+
+Suppose you are swarmalator $i$, looking out at every other swarmalator $j$ in the crowd. Let $\mathbf{d}_{ij} = \mathbf{r}_j - \mathbf{r}_i$ be the arrow pointing from you to neighbor $j$, and let $r_{ij} = \|\mathbf{r}_j - \mathbf{r}_i\|$ be the straight-line distance between you.
+
+Then the **unit direction vector** pointing straight toward neighbor $j$ (length $1$) is:
+
+$$
+\hat{\mathbf{u}}_{ij} = \frac{\mathbf{r}_j - \mathbf{r}_i}{\|\mathbf{r}_j - \mathbf{r}_i\|}
+$$
+
+With that notation in hand, O'Keeffe, Hong &amp; Strogatz's equation for your velocity $\frac{d\mathbf{r}_i}{dt}$ is simply the average of two competing nudges over all $N$ neighbors:
+
+$$
+\frac{d\mathbf{r}_i}{dt} = \mathbf{v}_i + \frac{1}{N} \sum_{j \neq i} \Biggl[
+  \underbrace{\hat{\mathbf{u}}_{ij} \bigl(1 + J\cos(\theta_j - \theta_i)\bigr)}_{\text{phase-modulated attraction}}
+  \;-\;
+  \underbrace{\frac{\hat{\mathbf{u}}_{ij}}{r_{ij}}}_{\text{short-range repulsion}}
+\Biggr]
+$$
+
+*(Note that dividing $\hat{\mathbf{u}}_{ij}$ by $r_{ij}$ is identical to writing $\frac{\mathbf{r}_j - \mathbf{r}_i}{\|\mathbf{r}_j - \mathbf{r}_i\|^2}$—the form you will often see in papers! Writing it with $\hat{\mathbf{u}}_{ij}$ makes the magnitudes transparent: attraction has strength $1 + J\cos\Delta\theta$, and repulsion has strength $1/r_{ij}$.)*
+
+Let's unpack every single piece of that equation:
+
+1. **Self-propulsion $\mathbf{v}_i$:** Any built-in drift velocity (set to $\mathbf{0}$ in the classic model so all motion comes purely from interactions).
+2. **Average over the crowd ($\frac{1}{N}\sum_{j \neq i}$):** Dividing by $N$ ensures that going from 500 particles to 15,000 particles keeps forces at the exact same scale instead of exploding $30\times$ stronger.
+3. **Short-range repulsion ($-\frac{1}{r_{ij}}$):** When two particles get very close ($r_{ij} \to 0$), $1/r_{ij}$ grows huge and pushes them apart so the swarm never collapses to a point. When they are far apart, $1/r_{ij}$ fades away.
+4. **Long-range attraction modulated by phase ($1 + J\cos(\theta_j - \theta_i)$):** Recall what cosine does to an angle difference $\Delta\theta = \theta_j - \theta_i$:
+   - Same phase ($\Delta\theta = 0$): $\cos(0) = +1$, so attraction becomes $1 + J$.
+   - Quarter-cycle apart ($\Delta\theta = 90^\circ$): $\cos(\pi/2) = 0$, so attraction is just $1$.
+   - Opposite phase ($\Delta\theta = 180^\circ$): $\cos(\pi) = -1$, so attraction shrinks to $1 - J$.
+
+That single number **$J$** sets the social rule for space:
+- **$J > 0$ ("like attracts like"):** Particles with matching colors pull strongly toward each other and settle at a tighter equilibrium distance $r^* = \frac{1}{1 + J}$. Opposite colors barely attract—and at $J = 1$, attraction drops all the way to zero so opposite colors purely repel!
+- **$J < 0$ ("opposites attract"):** Agents prefer standing near neighbors with the *opposite* phase on the color wheel.
+- **$J = 0$:** Phase has no effect on movement at all; every pair simply settles around unit spacing.
+
+Try dragging **Distance $r$**, **Phase Difference $\Delta\theta$**, and **$J$** below to watch the attractive and repulsive arrows compete—and watch the equilibrium distance $r^*$ slide left and right:
+
+<SwarmalatorForceExplorer />
+
+</section>
+
+<section id="phase">
+
+## <span class="sec-num">03 · Phase Dynamics</span>How Their Clocks Synchronize
+
+Now flip the coin: how does each swarmalator's internal clock $\theta_i$ tick forward?
+
+$$
+\frac{d\theta_i}{dt} = \omega_i + \frac{K}{N} \sum_{j \neq i} \frac{\sin(\theta_j - \theta_i - \alpha)}{\|\mathbf{r}_j - \mathbf{r}_i\|}
+$$
+
+Every piece here has a direct physical meaning:
+
+1. **Natural frequency $\omega_i$:** Even if a swarmalator were completely alone in the universe, its internal clock would advance steadily at speed $\omega_i$ radians per second. When all agents share the same $\omega$, we can even mentally step into a rotating frame where $\omega = 0$ and watch only their *relative* color differences.
+2. **The Kuramoto sine pull $\sin(\theta_j - \theta_i)$:** Suppose phase lag $\alpha = 0$ and $K > 0$:
+   - If neighbor $j$ is slightly *ahead* of you on the clock ($\theta_j - \theta_i > 0$), then $\sin(\theta_j - \theta_i) > 0$, nudging your clock **faster** to catch up.
+   - If neighbor $j$ is slightly *behind* you ($\theta_j - \theta_i < 0$), then $\sin(\theta_j - \theta_i) < 0$, nudging your clock **slower** so they catch up.
+   - If $K < 0$, every sign flips: neighbors actively push each other's clocks *away* toward opposite sides of the wheel!
+3. **Distance weighting ($\frac{1}{\|\mathbf{r}_j - \mathbf{r}_i\|}$):** Unlike the classic Kuramoto model—where distant oscillators pull just as hard as adjacent ones—dividing by distance means **nearby neighbors shout much louder than faraway ones**. This is the second half of the two-way feedback loop.
+4. **Phase lag $\alpha$ (Sakaguchi–Kuramoto extension):** Subtracting a constant angle $\alpha$ inside the sine shifts the "happy" equilibrium from $\theta_i = \theta_j$ to $\theta_i = \theta_j - \alpha$. Because two neighbors cannot *both* lag behind each other simultaneously, nonzero $\alpha$ breaks clockwise/counterclockwise symmetry and drives persistent **chiral rotation** and swirling convection currents.
+
+Experiment with $K$, distance $r$, and phase lag $\alpha$ in the clock diagram below—and hit **Evolve Clocks** to watch the two phases pull together, repel, or chase each other around the wheel:
+
+<PhaseCouplingExplorer />
+
+</section>
+
+<section id="states">
+
+## <span class="sec-num">04 · Emergent Regimes</span>The Five Collective States
+
+Put those two simple equations together for a few thousand agents and scan across just two knobs—**$J$** (do like colors attract?) and **$K$** (do nearby clocks sync?)—with $\alpha = 0$. Remarkably, O'Keeffe, Hong &amp; Strogatz discovered that the system self-organizes into **five sharply distinct macroscopic phases**:
+
+<PhaseDiagramExplorer />
+
+Why does the tug-of-war between $J$ and $K$ produce such different worlds?
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Collective State</th>
+        <th>Regime (at $\alpha = 0$)</th>
+        <th>What Happens &amp; Why</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Static Sync</strong><br/><span style="color:var(--ink-muted)">(Uniform Blob)</span></td>
+        <td>$K \gt 0$</td>
+        <td>Nearby clocks synchronize until every agent shares the same phase. Once all $\cos(\Delta\theta) = 1$, spatial forces become uniform and the swarm freezes into a solid monochrome cluster.</td>
+      </tr>
+      <tr>
+        <td><strong>Static Async</strong></td>
+        <td>$K \lt 0$, small/negative $J$</td>
+        <td>Clocks push apart across all phases, while $J$ is too weak to sort colors spatially. Particles settle into a motionless, rainbow-peppered disk.</td>
+      </tr>
+      <tr>
+        <td><strong>Static Phase Wave</strong><br/><span style="color:var(--ink-muted)">(Rainbow Ring)</span></td>
+        <td>$J \gt 0,\; K = 0$</td>
+        <td>With phase coupling switched off, each agent keeps its starting color. Like-colored agents clump together while opposite colors push across the diameter—carving a hollow, stationary rainbow ring where spatial angle equals phase.</td>
+      </tr>
+      <tr>
+        <td><strong>Splintered Phase Wave</strong><br/><span style="color:var(--ink-muted)">(Fractured)</span></td>
+        <td>$J \gt 0$, mild $K \lt 0$</td>
+        <td>Mild desynchronization splits the smooth Rainbow Ring into discrete same-color pockets (like orange slices). Inside each pocket, agents continuously jostle around their cluster center.</td>
+      </tr>
+      <tr>
+        <td><strong>Active Phase Wave</strong><br/><span style="color:var(--ink-muted)">(Dancing Circus)</span></td>
+        <td>$J \gt 0$, strong $K \lt 0$</td>
+        <td><strong>Geometric frustration in motion:</strong> $J \gt 0$ drags matching colors together, but once they crowd close, strong $K \lt 0$ blasts their phases apart—forcing them to flee across the ring to find new matching neighbors, endlessly sustaining counter-rotating streams.</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+</section>
+
+<section id="order">
+
+## <span class="sec-num">05 · Order Parameters</span>Measuring Collective Structure
+
+How can a physicist tell—using a single number from $0$ to $1$—whether a cloud of 10,000 particles is a Uniform Blob, a Rainbow Ring, or a disordered soup? They use two **order parameters**, both built from the same intuitive trick: *place an arrow of length 1 on a circle for each particle, and measure the length of the average arrow.*
+
+### 1. Synchronization order parameter $R$
+
+Give each oscillator a unit arrow pointing at its phase angle $\theta_j$ (written concisely as the complex unit vector $e^{i\theta_j} = \cos\theta_j + i\sin\theta_j$), and average all $N$ arrows:
+
+$$
+R = \left| \frac{1}{N} \sum_{j=1}^{N} e^{i\theta_j} \right| \in [0, 1]
+$$
+
+- If every oscillator ticks at the exact same phase (**Static Sync**), all arrows point the same way and add up to **$R = 1$**.
+- If phases are spread evenly around the rainbow wheel (**Static Async** or **Rainbow Ring**), arrows point in every direction and cancel out to **$R \approx 0$**.
+
+### 2. Space–phase correlation order parameter $S_{\pm}$
+
+Notice that $R \approx 0$ for *both* a chaotic mixed disk and a pristine Rainbow Ring—so $R$ alone cannot tell them apart! To capture the locking between a particle's *spatial angle* $\phi_j = \operatorname{atan2}(y_j, x_j)$ around the swarm center and its *internal phase* $\theta_j$, O'Keeffe et al. introduced:
+
+$$
+S_{\pm} = \left| \frac{1}{N} \sum_{j=1}^{N} e^{i(\phi_j \pm \theta_j)} \right|, \qquad S = \max(S_+, S_-)
+$$
+
+Think about what happens when $\theta_j = \phi_j + c$ around a Rainbow Ring: the difference $\phi_j - \theta_j = -c$ is the *same constant* for every single particle, so all $N$ arrows align and **$S \to 1$**! In a disordered mixed disk, $\phi_j$ and $\theta_j$ are unrelated, so **$S \approx 0$**. Together, the pair $(R, S)$ cleanly separates every static and dynamic regime in the phase diagram.
+
+</section>
+
+<section id="species">
+
+## <span class="sec-num">06 · Generalization</span>Multi-Species Coupling Matrices
+
+In the canonical model, every particle obeys the same scalar pair $(J, K)$, which means interaction forces are **reciprocal**: if particle $A$ attracts particle $B$, then $B$ attracts $A$ equally.
+
+What happens if we divide the population into up to **five distinct species** $s_i \in \{0, 1, \dots, M-1\}$ and replace the scalars $(J, K)$ with $M \times M$ **coupling matrices** $J_{\alpha\beta}$ and $K_{\alpha\beta}$?
+
+$$
+\frac{d\mathbf{r}_i}{dt} = \frac{1}{N} \sum_{j \neq i} \left[
+  \hat{\mathbf{u}}_{ij} \bigl(1 + J_{s_i, s_j}\cos(\theta_j - \theta_i)\bigr)
+  - \frac{\hat{\mathbf{u}}_{ij}}{r_{ij}}
+\right]
+$$
+
+$$
+\frac{d\theta_i}{dt} = \omega + \frac{1}{N} \sum_{j \neq i} K_{s_i, s_j}\,\frac{\sin(\theta_j - \theta_i - \alpha)}{r_{ij}}
+$$
+
+Entry $J_{s_i, s_j}$ controls how species $s_i$ responds to species $s_j$. Because $J_{0,1}$ no longer has to equal $J_{1,0}$:
+
+- **Non-reciprocal pursuit (Predator–Prey):** Red can be strongly attracted to Green ($J_{0,1} > 0$) while Green is repelled by Red ($J_{1,0} < 0$), creating self-propelled chasing waves that violate Newton's third law (possible in active matter because agents consume energy from their environment).
+- **Segregated shells:** Strong positive diagonals ($J_{0,0}, J_{1,1} > 0$) with negative off-diagonals ($J_{0,1}, J_{1,0} < 0$) partition the swarm into crisp, mutually repelling phase-locked membranes.
+- **Cyclic food webs (3–5 species):** Rock–paper–scissors rings ($0 \to 1 \to 2 \to 0$) generate rotating multi-colored pinwheels and traveling spatial waves in 3D.
+
+</section>
+
+<section id="lab">
+
+## <span class="sec-num">07 · Interactive Lab</span>Live WebGPU Swarmalators
+
+Explore every regime from the primer—and experiment with custom 1–5 species matrices, phase lag $\alpha$, and up to 25,000 particles—right inside the live WebGPU simulation below. Click **Controls** inside the viewport to open the full parameter inspector, or launch it fullscreen.
+
+<SwarmalatorLabEmbed />
+
+</section>
+
+<section id="gpu">
+
+## <span class="sec-num">08 · Implementation Notes</span>Tiling $O(N^2)$ on WebGPU
+
+Because every swarmalator interacts with every other swarmalator, one simulation step requires $N^2$ pairwise evaluations—**225 million pairs per frame** at $N = 15{,}000$. Running that at a locked 60 FPS in a browser requires minimizing both global memory traffic and expensive inner-loop math inside our Three.js WebGPU/TSL compute shader:
+
+1. **Workgroup Shared-Memory Tiling (`TILE_SIZE = 128`):** Each WebGPU workgroup of 128 threads cooperatively loads 128 particles into 3 KB of fast on-chip `workgroup` memory (`workgroupArray` + `workgroupBarrier`), then sweeps all 128 interactions from shared memory before loading the next tile—cutting global VRAM reads by ~128×.
+2. **Zero `sin()`, `cos()`, `sqrt()`, or divisions in the inner loop:** Using the angle-difference identities
+   $$\cos(\theta_j - \theta_i) = \cos\theta_j\cos\theta_i + \sin\theta_j\sin\theta_i, \qquad \sin(\theta_j - \theta_i - \alpha) = \sin\theta_j\cos(\theta_i + \alpha) - \cos\theta_j\sin(\theta_i + \alpha)$$
+   we evaluate $(\cos\theta_j, \sin\theta_j)$ only *once per tile load* (128× fewer trig calls), and replace `sqrt` plus seven divisions per pair with a single `inverseSqrt(dot(dr, dr) + ε²)` and one multiply `invDistSq = invDist * invDist`.
+3. **Packed `vec4` buffers &amp; branchless masking:** Packing `(x, y, z, θ)` into a single `vec4` storage buffer eliminates `vec3` padding waste and merges position + phase reads, while predicated `select()` excludes self-interactions (`j == i`) without warp divergence.
+
+### Further Reading
+
+- O'Keeffe, K. P., Hong, H., &amp; Strogatz, S. H. (2017). *"Oscillators that sync and swarm."* **Nature Communications**, 8, 1504.
+- O'Keeffe, K. P., Evers, J. H. M., &amp; Kolokolnikov, T. (2018). *"Ring states in swarmalator systems."* **Physical Review E**, 98, 022203.
+- Brockmann, D. (2019). [Complexity-Explorables: *"Swarmalators – Oscillators that sync and swarm."*](https://www.complexity-explorables.org/explorables/swarmalators/)
+- Strogatz, S. H. (2000). *"From Kuramoto to Crawford: exploring the onset of synchronization in populations of coupled oscillators."* **Physica D**, 143, 1–20.
+
+</section>

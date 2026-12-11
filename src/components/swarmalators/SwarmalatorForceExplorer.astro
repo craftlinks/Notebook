@@ -1,0 +1,367 @@
+---
+// Interactive novice-friendly visual explorer for the O'Keeffe spatial force law:
+// F_net(r, Δθ) = (1 + J cos Δθ) - 1/r   along the unit direction from i to j.
+---
+
+<div class="sw-widget" id="sw-force-widget">
+  <div class="sw-widget-head">
+    <div>
+      <div class="sw-widget-kicker">Interactive Diagram · Spatial Force Balance</div>
+      <div class="sw-widget-title">How Phase Difference Controls Distance</div>
+    </div>
+    <div class="sw-readout" id="swf-eq-badge">Equilibrium r* = 0.50</div>
+  </div>
+
+  <div class="sw-force-grid">
+    <div class="sw-canvas-box">
+      <div class="sw-box-label">Two Swarmalators (Force on i from j)</div>
+      <svg id="swf-pair-svg" viewBox="0 0 340 165" role="img" aria-label="Force arrows between two swarmalators">
+        <defs>
+          <marker id="swf-arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"></path>
+          </marker>
+          <marker id="swf-arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--crimson)"></path>
+          </marker>
+          <marker id="swf-arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--emerald)"></path>
+          </marker>
+        </defs>
+        <!-- Guide line -->
+        <line x1="28" y1="90" x2="312" y2="90" stroke="var(--border-strong)" stroke-dasharray="3 4" stroke-width="1"></line>
+        <!-- Distance bracket -->
+        <line id="swf-dist-line" x1="100" y1="132" x2="210" y2="132" stroke="var(--ink-muted)" stroke-width="1.2"></line>
+        <text id="swf-dist-txt" x="155" y="148" text-anchor="middle" font-size="11" fill="var(--ink-muted)" font-family="var(--mono)">r = 1.00</text>
+        <!-- Force arrows on i -->
+        <line id="swf-attr-vec" x1="100" y1="74" x2="150" y2="74" stroke="var(--accent)" stroke-width="2.4" marker-end="url(#swf-arr-blue)"></line>
+        <line id="swf-rep-vec" x1="100" y1="106" x2="60" y2="106" stroke="var(--crimson)" stroke-width="2.4" marker-end="url(#swf-arr-red)"></line>
+        <line id="swf-net-vec" x1="100" y1="48" x2="130" y2="48" stroke="var(--emerald)" stroke-width="3" marker-end="url(#swf-arr-green)"></line>
+        <text id="swf-net-lbl" x="100" y="34" font-size="11" font-weight="600" fill="var(--emerald)" font-family="var(--mono)">F_net = +0.50 (attract)</text>
+        <!-- Particles -->
+        <circle id="swf-pi" cx="100" cy="90" r="14" stroke="var(--ink-strong)" stroke-width="2"></circle>
+        <text x="100" y="94" text-anchor="middle" font-size="12" font-weight="700" fill="#111">i</text>
+        <circle id="swf-pj" cx="210" cy="90" r="14" stroke="var(--ink-strong)" stroke-width="2"></circle>
+        <text id="swf-pj-lbl" x="210" y="94" text-anchor="middle" font-size="12" font-weight="700" fill="#111">j</text>
+      </svg>
+      <div class="sw-legend">
+        <span><i class="dot" style="background:var(--accent)"></i>Attraction (1 + J cos &Delta;&theta;)</span>
+        <span><i class="dot" style="background:var(--crimson)"></i>Repulsion &minus;1/r</span>
+        <span><i class="dot" style="background:var(--emerald)"></i>Net pull/push</span>
+      </div>
+    </div>
+
+    <div class="sw-canvas-box">
+      <div class="sw-box-label">Net Radial Force F<sub>net</sub>(r) vs Distance r</div>
+      <svg id="swf-plot-svg" viewBox="0 0 340 165" role="img" aria-label="Plot of net radial force versus distance">
+        <!-- Axes -->
+        <line x1="36" y1="84" x2="322" y2="84" stroke="var(--border-strong)" stroke-width="1.2"></line>
+        <line x1="36" y1="16" x2="36" y2="148" stroke="var(--border-strong)" stroke-width="1.2"></line>
+        <text x="320" y="98" text-anchor="end" font-size="10" fill="var(--ink-muted)" font-family="var(--mono)">r →</text>
+        <text x="42" y="25" font-size="10" fill="var(--accent)" font-family="var(--mono)">+ attract</text>
+        <text x="42" y="144" font-size="10" fill="var(--crimson)" font-family="var(--mono)">− repel</text>
+        <!-- Curve -->
+        <path id="swf-curve" fill="none" stroke="var(--accent)" stroke-width="2.4"></path>
+        <!-- Equilibrium marker -->
+        <circle id="swf-eq-dot" cx="120" cy="84" r="5" fill="var(--amber)" stroke="var(--surface)" stroke-width="1.5"></circle>
+        <text id="swf-eq-txt" x="120" y="73" text-anchor="middle" font-size="10" font-weight="600" fill="var(--amber)" font-family="var(--mono)">r*</text>
+        <!-- Current r marker -->
+        <line id="swf-cur-line" x1="150" y1="84" x2="150" y2="55" stroke="var(--emerald)" stroke-dasharray="3 2" stroke-width="1.5"></line>
+        <circle id="swf-cur-dot" cx="150" cy="55" r="5" fill="var(--emerald)" stroke="var(--surface)" stroke-width="1.5"></circle>
+      </svg>
+      <div class="sw-explain" id="swf-explain">
+        Same-phase neighbors pull harder, settling at a tighter equilibrium distance.
+      </div>
+    </div>
+  </div>
+
+  <div class="sw-controls">
+    <label class="sw-ctrl">
+      <span>Distance <code>r</code> <strong id="swf-r-val">1.00</strong></span>
+      <input type="range" id="swf-r" min="0.25" max="3.00" step="0.05" value="1.00" />
+    </label>
+    <label class="sw-ctrl">
+      <span>Phase diff <code>&Delta;&theta;</code> <strong id="swf-dt-val">0° (same)</strong></span>
+      <input type="range" id="swf-dt" min="0" max="180" step="5" value="0" />
+    </label>
+    <label class="sw-ctrl">
+      <span>Coupling <code>J</code> <strong id="swf-j-val">+1.00</strong></span>
+      <input type="range" id="swf-j" min="-1.0" max="1.2" step="0.05" value="1.0" />
+    </label>
+  </div>
+</div>
+
+<script is:inline>
+  (function () {
+    var rIn = document.getElementById('swf-r');
+    var dtIn = document.getElementById('swf-dt');
+    var jIn = document.getElementById('swf-j');
+    if (!rIn || !dtIn || !jIn) return;
+
+    function phaseHex(deg) {
+      var h = ((deg % 360) + 360) % 360;
+      return 'hsl(' + h + ', 82%, 58%)';
+    }
+
+    function update() {
+      var r = parseFloat(rIn.value);
+      var dtDeg = parseFloat(dtIn.value);
+      var J = parseFloat(jIn.value);
+      var dtRad = (dtDeg * Math.PI) / 180;
+
+      var attr = 1 + J * Math.cos(dtRad);
+      var rep = -1 / r;
+      var net = attr + rep;
+
+      document.getElementById('swf-r-val').textContent = r.toFixed(2);
+      var relWord = dtDeg <= 20 ? 'same' : dtDeg >= 160 ? 'opposite' : 'offset';
+      document.getElementById('swf-dt-val').textContent = dtDeg.toFixed(0) + '° (' + relWord + ')';
+      document.getElementById('swf-j-val').textContent = (J >= 0 ? '+' : '') + J.toFixed(2);
+
+      // Pair diagram
+      var xi = 92;
+      var xj = xi + Math.min(205, Math.max(42, r * 66));
+      var pi = document.getElementById('swf-pi');
+      var pj = document.getElementById('swf-pj');
+      var pjLbl = document.getElementById('swf-pj-lbl');
+      pi.setAttribute('fill', phaseHex(0));
+      pj.setAttribute('cx', String(xj));
+      pj.setAttribute('fill', phaseHex(dtDeg));
+      pjLbl.setAttribute('x', String(xj));
+
+      var distLine = document.getElementById('swf-dist-line');
+      var distTxt = document.getElementById('swf-dist-txt');
+      distLine.setAttribute('x1', String(xi));
+      distLine.setAttribute('x2', String(xj));
+      distTxt.setAttribute('x', String((xi + xj) / 2));
+      distTxt.textContent = 'r = ' + r.toFixed(2);
+
+      var scale = 34;
+      var attrLen = Math.max(-75, Math.min(75, attr * scale));
+      var repLen = Math.max(-75, Math.min(75, rep * scale));
+      var netLen = Math.max(-85, Math.min(85, net * scale));
+
+      var attrVec = document.getElementById('swf-attr-vec');
+      attrVec.setAttribute('x1', String(xi));
+      attrVec.setAttribute('x2', String(xi + attrLen));
+      attrVec.setAttribute('opacity', Math.abs(attrLen) < 2 ? '0.2' : '1');
+
+      var repVec = document.getElementById('swf-rep-vec');
+      repVec.setAttribute('x1', String(xi));
+      repVec.setAttribute('x2', String(xi + repLen));
+
+      var netVec = document.getElementById('swf-net-vec');
+      netVec.setAttribute('x1', String(xi));
+      netVec.setAttribute('x2', String(xi + netLen));
+      netVec.setAttribute('opacity', Math.abs(netLen) < 2 ? '0.25' : '1');
+
+      var netLbl = document.getElementById('swf-net-lbl');
+      var action = Math.abs(net) < 0.04 ? 'balanced' : net > 0 ? 'pulls closer' : 'pushes apart';
+      netLbl.textContent = 'F_net = ' + (net >= 0 ? '+' : '') + net.toFixed(2) + ' (' + action + ')';
+
+      // Plot F_net(r) for r in [0.22, 3.1]
+      var x0 = 36, x1 = 318, yMid = 84, yScale = 24;
+      var rMin = 0.22, rMax = 3.1;
+      var toX = function (rv) { return x0 + ((rv - rMin) / (rMax - rMin)) * (x1 - x0); };
+      var toY = function (fv) { return Math.max(14, Math.min(152, yMid - fv * yScale)); };
+
+      var d = '';
+      for (var k = 0; k <= 80; k++) {
+        var rv = rMin + (k / 80) * (rMax - rMin);
+        var fv = attr - 1 / rv;
+        var px = toX(rv).toFixed(1);
+        var py = toY(fv).toFixed(1);
+        d += (k === 0 ? 'M' : 'L') + px + ' ' + py;
+      }
+      document.getElementById('swf-curve').setAttribute('d', d);
+
+      // Equilibrium point r* = 1 / attr
+      var eqBadge = document.getElementById('swf-eq-badge');
+      var eqDot = document.getElementById('swf-eq-dot');
+      var eqTxt = document.getElementById('swf-eq-txt');
+      if (attr > 0.05) {
+        var rStar = 1 / attr;
+        eqBadge.textContent = 'Equilibrium r* = ' + rStar.toFixed(2);
+        if (rStar >= rMin && rStar <= rMax) {
+          var ex = toX(rStar);
+          eqDot.setAttribute('cx', ex.toFixed(1));
+          eqDot.setAttribute('opacity', '1');
+          eqTxt.setAttribute('x', ex.toFixed(1));
+          eqTxt.setAttribute('opacity', '1');
+          eqTxt.textContent = 'r*=' + rStar.toFixed(2);
+        } else {
+          eqDot.setAttribute('opacity', '0');
+          eqTxt.setAttribute('opacity', '0');
+        }
+      } else {
+        eqBadge.textContent = 'No equilibrium (pure repulsion)';
+        eqDot.setAttribute('opacity', '0');
+        eqTxt.setAttribute('opacity', '0');
+      }
+
+      var cx = toX(r);
+      var cy = toY(net);
+      var curLine = document.getElementById('swf-cur-line');
+      var curDot = document.getElementById('swf-cur-dot');
+      curLine.setAttribute('x1', cx.toFixed(1));
+      curLine.setAttribute('x2', cx.toFixed(1));
+      curLine.setAttribute('y2', cy.toFixed(1));
+      curDot.setAttribute('cx', cx.toFixed(1));
+      curDot.setAttribute('cy', cy.toFixed(1));
+
+      var exp = document.getElementById('swf-explain');
+      if (attr <= 0.05) {
+        exp.textContent = 'Attraction vanished (1 + J cos Δθ ≤ 0): these two phases repel at every distance.';
+      } else if (Math.abs(net) < 0.06) {
+        exp.textContent = 'Right at equilibrium r* = ' + (1 / attr).toFixed(2) + ': attraction and repulsion cancel cleanly.';
+      } else if (net > 0) {
+        exp.textContent = 'Beyond r* = ' + (1 / attr).toFixed(2) + ': phase-modulated attraction wins and draws them together.';
+      } else {
+        exp.textContent = 'Closer than r* = ' + (1 / attr).toFixed(2) + ': short-range 1/r repulsion dominates and prevents overlap.';
+      }
+    }
+
+    rIn.addEventListener('input', update);
+    dtIn.addEventListener('input', update);
+    jIn.addEventListener('input', update);
+    update();
+  })();
+</script>
+
+<style>
+  .sw-widget {
+    margin: 1.5rem 0 1.8rem;
+    padding: 1.15rem 1.25rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .sw-widget-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    margin-bottom: 0.9rem;
+    padding-bottom: 0.7rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sw-widget-kicker {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+
+  .sw-widget-title {
+    font-family: var(--serif);
+    font-size: 1.08rem;
+    font-weight: 700;
+    color: var(--ink-strong);
+  }
+
+  .sw-readout {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.25rem 0.65rem;
+    border-radius: 999px;
+    background: var(--amber-soft);
+    color: var(--amber);
+    border: 1px solid var(--border);
+  }
+
+  .sw-force-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.9rem;
+    margin-bottom: 0.95rem;
+  }
+
+  .sw-canvas-box {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.7rem 0.8rem;
+  }
+
+  .sw-box-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--ink-muted);
+    margin-bottom: 0.35rem;
+  }
+
+  .sw-canvas-box svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .sw-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.8rem;
+    font-size: 0.74rem;
+    color: var(--ink-muted);
+    margin-top: 0.35rem;
+  }
+
+  .sw-legend .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+
+  .sw-explain {
+    margin-top: 0.35rem;
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+    line-height: 1.45;
+  }
+
+  .sw-controls {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.9rem;
+  }
+
+  .sw-ctrl {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    color: var(--ink-muted);
+  }
+
+  .sw-ctrl span {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .sw-ctrl strong {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--ink-strong);
+  }
+
+  .sw-ctrl input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  @media (max-width: 720px) {
+    .sw-force-grid,
+    .sw-controls {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
+  <link rel="icon" type="image/svg+xml" href="./alabs.svg" />
+  <title>Swarmalators — CraftLinks WebGPU Lab</title>
+  <script>
+    (function () {
+      try {
+        var params = new URLSearchParams(window.location.search);
+        if (params.get('embed') === '1') {
+          document.documentElement.setAttribute('data-embed', 'true');
+        }
+        var t = params.get('theme') || localStorage.getItem('craftlinks-theme');
+        if (t === 'dark' || t === 'light') {
+          document.documentElement.setAttribute('data-theme', t);
+        } else {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <script type="module" crossorigin src="./assets/index-C1Gcw_9s.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-qytpWRLx.css">
+</head>
+<body>
+  <div class="studio">
+    <header class="topbar">
+      <div class="topbar-left">
+        <a class="brand" href="https://www.craftlinks.art/Notebook/swarmalators/" target="_top" title="Swarmalators Mathematical Primer">
+          <img src="./alabs.svg" alt="" class="brand-mark" width="22" height="22" />
+          <span class="brand-name">Swarmalators</span>
+        </a>
+        <span class="topbar-sep">/</span>
+        <span class="topbar-sub">WebGPU Compute Lab</span>
+      </div>
+      <div class="topbar-right">
+        <a class="topbar-link" href="https://www.craftlinks.art/Notebook/swarmalators/" target="_top">Read Primer</a>
+        <button type="button" class="icon-pill" id="theme-toggle" aria-label="Toggle color theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <span id="theme-label">Theme</span>
+        </button>
+        <button type="button" class="icon-pill" id="inspector-toggle" aria-expanded="true">
+          <span>Controls</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <main class="stage">
+        <div id="canvas-container" class="canvas-container"></div>
+
+        <div class="hud-top-left">
+          <div class="hud-toolbar">
+            <button type="button" id="play-pause-button" class="hud-btn hud-btn-primary" title="Play or pause simulation">Pause</button>
+            <button type="button" id="reset-button" class="hud-btn" title="Re-randomize positions and phases">Reset</button>
+            <button type="button" id="recenter-button" class="hud-btn" title="Reset camera view">View</button>
+            <button type="button" id="embed-controls-toggle" class="hud-btn embed-only" title="Toggle parameter inspector">Controls</button>
+          </div>
+          <div id="status" class="status-pill loading">Initializing WebGPU…</div>
+        </div>
+
+        <div class="hud-top-right">
+          <div id="perf-hud" class="perf-pill">-- FPS</div>
+        </div>
+
+        <div class="hud-bottom-left">
+          <span class="hint-pill">Drag to orbit · Scroll to zoom</span>
+        </div>
+      </main>
+
+      <aside class="inspector" id="inspector" aria-label="Simulation controls">
+        <nav class="tab-bar" role="tablist">
+          <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="presets">Presets</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="dynamics">Dynamics</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="matrices">Species</button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="snapshot">Snapshot</button>
+        </nav>
+
+        <div class="inspector-body">
+          <!-- PRESETS TAB -->
+          <section class="tab-panel active" data-panel="presets">
+            <div class="panel-group">
+              <div class="group-head">
+                <h2>Classic O'Keeffe Regimes</h2>
+                <span class="group-tag">1 species</span>
+              </div>
+              <div class="preset-grid">
+                <button type="button" class="preset-card pattern-button" data-pattern="rainbow-ring">
+                  <span class="preset-title">Rainbow Ring</span>
+                  <span class="preset-meta">J = 1.0, K = 0.0 · Static phase wave</span>
+                </button>
+                <button type="button" class="preset-card pattern-button" data-pattern="fractured">
+                  <span class="preset-title">Fractured</span>
+                  <span class="preset-meta">J = 1.0, K = −0.15 · Splintered wave</span>
+                </button>
+                <button type="button" class="preset-card pattern-button" data-pattern="dancing-circus">
+                  <span class="preset-title">Dancing Circus</span>
+                  <span class="preset-meta">J = 1.0, K = −0.75 · Active phase wave</span>
+                </button>
+                <button type="button" class="preset-card pattern-button" data-pattern="uniform-blob">
+                  <span class="preset-title">Uniform Blob</span>
+                  <span class="preset-meta">J = 0.1, K = 1.0 · Static sync</span>
+                </button>
+                <button type="button" class="preset-card pattern-button" data-pattern="solar-convection">
+                  <span class="preset-title">Solar Convection</span>
+                  <span class="preset-meta">J = 0.8, K = 1.5, α = 0.6</span>
+                </button>
+                <button type="button" class="preset-card pattern-button" data-pattern="makes-me-dizzy">
+                  <span class="preset-title">Makes Me Dizzy</span>
+                  <span class="preset-meta">J = 1.0, K = 0.2, α = 1.0 · Chiral</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-head">
+                <h2>Multi-Species Ecosystems</h2>
+                <span class="group-tag">2–5 species</span>
+              </div>
+              <div class="preset-grid">
+                <button type="button" class="preset-card preset-species species-button" data-species="symmetric-species">
+                  <span class="preset-title">2-Species Dance</span>
+                  <span class="preset-meta">Asymmetric 2×2 coupling</span>
+                </button>
+                <button type="button" class="preset-card preset-species species-button" data-species="predator-prey">
+                  <span class="preset-title">Predator–Prey</span>
+                  <span class="preset-meta">Non-reciprocal pursuit</span>
+                </button>
+                <button type="button" class="preset-card preset-species species-button" data-species="segregated-species">
+                  <span class="preset-title">Segregated</span>
+                  <span class="preset-meta">Mutually repelling clusters</span>
+                </button>
+                <button type="button" class="preset-card preset-species species-button" data-species="three-species-chain">
+                  <span class="preset-title">3-Species Chain</span>
+                  <span class="preset-meta">Cyclic chase ring</span>
+                </button>
+                <button type="button" class="preset-card preset-species species-button" data-species="four-species-ecosystem">
+                  <span class="preset-title">4-Species Hierarchy</span>
+                  <span class="preset-meta">Rotated 4×4 food web</span>
+                </button>
+                <button type="button" class="preset-card preset-species species-button" data-species="five-species-complex">
+                  <span class="preset-title">5-Species Ring</span>
+                  <span class="preset-meta">Complex 5×5 waves</span>
+                </button>
+              </div>
+              <button type="button" id="randomize-matrices" class="secondary-btn full-width">
+                Randomize Coupling Matrices
+              </button>
+            </div>
+          </section>
+
+          <!-- DYNAMICS TAB -->
+          <section class="tab-panel" data-panel="dynamics">
+            <div class="panel-group">
+              <div class="group-head">
+                <h2>Coupling &amp; Phase</h2>
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-header">
+                  <label for="J-slider">J Offset <span class="muted">(spatial–phase)</span></label>
+                  <input type="number" id="J-value" value="0" step="0.05" />
+                </div>
+                <input type="range" id="J-slider" min="-5" max="5" value="0" step="0.05" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-header">
+                  <label for="K-slider">K Offset <span class="muted">(sync strength)</span></label>
+                  <input type="number" id="K-value" value="0" step="0.05" />
+                </div>
+                <input type="range" id="K-slider" min="-5" max="5" value="0" step="0.05" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-header">
+                  <label for="omega-slider">&omega; <span class="muted">(natural frequency)</span></label>
+                  <input type="number" id="omega-value" value="1.2" step="0.05" />
+                </div>
+                <input type="range" id="omega-slider" min="-2" max="2" value="1.2" step="0.05" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-header">
+                  <label for="alpha-slider">&alpha; <span class="muted">(phase lag, rad)</span></label>
+                  <input type="number" id="alpha-value" value="0" step="0.05" />
+                </div>
+                <input type="range" id="alpha-slider" min="-1.57" max="1.57" value="0" step="0.05" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-header">
+                  <label for="dt-slider">dt <span class="muted">(time step)</span></label>
+                  <input type="number" id="dt-value" value="0.1" step="0.005" />
+                </div>
+                <input type="range" id="dt-slider" min="0.005" max="0.15" value="0.1" step="0.005" />
+              </div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-head">
+                <h2>Scale &amp; Visuals</h2>
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-header">
+                  <label for="count-slider">Particles (N)</label>
+                  <input type="number" id="count-value" value="5000" step="100" />
+                </div>
+                <input type="range" id="count-slider" min="200" max="25000" value="5000" step="100" />
+                <div class="count-actions">
+                  <button type="button" class="chip-btn" data-count="1000">1k</button>
+                  <button type="button" class="chip-btn" data-count="5000">5k</button>
+                  <button type="button" class="chip-btn" data-count="10000">10k</button>
+                  <button type="button" class="chip-btn" data-count="15000">15k</button>
+                  <button type="button" id="recreate-button" class="primary-btn-sm">Apply</button>
+                </div>
+              </div>
+
+              <div class="field-row">
+                <label for="color-mode">Color Encoding</label>
+                <select id="color-mode" class="select-input">
+                  <option value="auto" selected>Auto (Phase / Species)</option>
+                  <option value="phase">Rainbow Phase (&theta;)</option>
+                  <option value="species">Species + Phase</option>
+                </select>
+              </div>
+
+              <label class="checkbox-row">
+                <input type="checkbox" id="camera-follow" />
+                <span>Keep camera within viewing range</span>
+              </label>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-head">
+                <h2>Soft Boundary</h2>
+                <span class="group-tag">0 = classic</span>
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-header">
+                  <label for="boundaryStrength-slider">Strength</label>
+                  <input type="number" id="boundaryStrength-value" value="0.0" step="0.05" />
+                </div>
+                <input type="range" id="boundaryStrength-slider" min="0" max="2" value="0.0" step="0.05" />
+              </div>
+
+              <div class="slider-row">
+                <div class="slider-header">
+                  <label for="boundarySize-slider">Radius</label>
+                  <input type="number" id="boundarySize-value" value="6.0" step="0.1" />
+                </div>
+                <input type="range" id="boundarySize-slider" min="1" max="15" value="6.0" step="0.1" />
+              </div>
+            </div>
+          </section>
+
+          <!-- SPECIES MATRICES TAB -->
+          <section class="tab-panel" data-panel="matrices">
+            <div class="panel-group">
+              <div class="field-row">
+                <label for="species-count">Species Count</label>
+                <select id="species-count" class="select-input">
+                  <option value="1">1 Species</option>
+                  <option value="2" selected>2 Species</option>
+                  <option value="3">3 Species</option>
+                  <option value="4">4 Species</option>
+                  <option value="5">5 Species</option>
+                </select>
+              </div>
+              <p class="helper-text">
+                Entry <code>[i, j]</code> controls how species <strong>i</strong> responds to species <strong>j</strong>. Asymmetric matrices produce chasing and non-reciprocal waves.
+              </p>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-head">
+                <h2>J Matrix</h2>
+                <span class="group-tag">Spatial–Phase</span>
+              </div>
+              <div class="matrix-grid" id="j-matrix"></div>
+            </div>
+
+            <div class="panel-group">
+              <div class="group-head">
+                <h2>K Matrix</h2>
+                <span class="group-tag">Synchronization</span>
+              </div>
+              <div class="matrix-grid" id="k-matrix"></div>
+            </div>
+          </section>
+
+          <!-- SNAPSHOT TAB -->
+          <section class="tab-panel" data-panel="snapshot">
+            <div class="panel-group">
+              <div class="group-head">
+                <h2>Reproducible PNG Recipes</h2>
+              </div>
+              <p class="helper-text">
+                Every saved snapshot embeds the full parameter set and coupling matrices inside a standard PNG <code>tEXt</code> chunk so any image can be dropped back in to resume the exact configuration.
+              </p>
+              <button type="button" id="save-config-button" class="primary-btn full-width">
+                Save Snapshot + Config (.png)
+              </button>
+              <div class="drop-zone" id="load-drop-zone">
+                <input type="file" id="load-file-input" accept=".png" />
+                <p>Drop a saved PNG here or click to load</p>
+                <small>Reads embedded swarmalators_config metadata</small>
+              </div>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+</body>
+</html>

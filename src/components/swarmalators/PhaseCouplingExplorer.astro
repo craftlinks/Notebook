@@ -1,0 +1,362 @@
+---
+// Interactive novice-friendly explorer for the Kuramoto phase-coupling term:
+// dθ_i / dt = (K / r) * sin(θ_j - θ_i - α)
+---
+
+<div class="swp-widget" id="sw-phase-widget">
+  <div class="swp-head">
+    <div>
+      <div class="swp-kicker">Interactive Diagram · Kuramoto Phase Coupling</div>
+      <div class="swp-title">Two Clocks on a Color Wheel</div>
+    </div>
+    <button type="button" class="swp-btn" id="swp-anim-btn">Evolve Clocks</button>
+  </div>
+
+  <div class="swp-grid">
+    <div class="swp-box">
+      <div class="swp-box-label">Internal Phase Circle (&theta; &isin; [0, 2&pi;))</div>
+      <svg id="swp-wheel" viewBox="0 0 260 190" role="img" aria-label="Unit circle showing two oscillator phases">
+        <!-- Rainbow phase ring segments generated via script -->
+        <g id="swp-ring-segs"></g>
+        <circle cx="130" cy="95" r="64" fill="none" stroke="var(--border-strong)" stroke-width="1"></circle>
+        <!-- Target lag marker θ_j - α -->
+        <line id="swp-target-line" x1="130" y1="95" x2="180" y2="55" stroke="var(--amber)" stroke-dasharray="3 3" stroke-width="1.5"></line>
+        <circle id="swp-target-dot" cx="180" cy="55" r="4" fill="var(--amber)"></circle>
+        <!-- Hands -->
+        <line id="swp-hand-i" x1="130" y1="95" x2="194" y2="95" stroke="var(--ink-strong)" stroke-width="2"></line>
+        <line id="swp-hand-j" x1="130" y1="95" x2="160" y2="39" stroke="var(--ink-muted)" stroke-width="2"></line>
+        <!-- Dots -->
+        <circle id="swp-dot-j" cx="160" cy="39" r="10" stroke="var(--ink-strong)" stroke-width="1.8"></circle>
+        <text id="swp-lbl-j" x="160" y="43" text-anchor="middle" font-size="10" font-weight="700" fill="#111">j</text>
+        <circle id="swp-dot-i" cx="194" cy="95" r="12" stroke="var(--ink-strong)" stroke-width="2.2"></circle>
+        <text id="swp-lbl-i" x="194" y="99" text-anchor="middle" font-size="11" font-weight="700" fill="#111">i</text>
+        <!-- Center readout -->
+        <text id="swp-vel-txt" x="130" y="180" text-anchor="middle" font-size="11" font-family="var(--mono)" fill="var(--accent)">dθ_i/dt = +0.87</text>
+      </svg>
+    </div>
+
+    <div class="swp-box">
+      <div class="swp-box-label">Phase Pull (K / r) sin(&Delta;&theta; &minus; &alpha;)</div>
+      <svg id="swp-sine" viewBox="0 0 320 190" role="img" aria-label="Sine coupling curve">
+        <line x1="34" y1="95" x2="302" y2="95" stroke="var(--border-strong)" stroke-width="1.2"></line>
+        <line x1="168" y1="20" x2="168" y2="168" stroke="var(--border-strong)" stroke-dasharray="3 3" stroke-width="1"></line>
+        <text x="38" y="109" font-size="10" fill="var(--ink-muted)" font-family="var(--mono)">−π</text>
+        <text x="168" y="109" text-anchor="middle" font-size="10" fill="var(--ink-muted)" font-family="var(--mono)">0</text>
+        <text x="298" y="109" text-anchor="end" font-size="10" fill="var(--ink-muted)" font-family="var(--mono)">+π</text>
+        <text x="38" y="28" font-size="10" fill="var(--emerald)" font-family="var(--mono)">+ speeds up i</text>
+        <text x="38" y="168" font-size="10" fill="var(--crimson)" font-family="var(--mono)">− slows down i</text>
+        <path id="swp-curve" fill="none" stroke="var(--accent)" stroke-width="2.4"></path>
+        <line id="swp-cur-line" x1="210" y1="95" x2="210" y2="55" stroke="var(--emerald)" stroke-dasharray="3 2" stroke-width="1.5"></line>
+        <circle id="swp-cur-dot" cx="210" cy="55" r="5.5" fill="var(--emerald)" stroke="var(--surface)" stroke-width="1.5"></circle>
+      </svg>
+      <div class="swp-explain" id="swp-explain">
+        Because K &gt; 0 and j is ahead of i, sin(Δθ) is positive—pulling i's clock forward to match j.
+      </div>
+    </div>
+  </div>
+
+  <div class="swp-controls">
+    <label class="swp-ctrl">
+      <span>Sync <code>K</code> <strong id="swp-k-val">+1.00</strong></span>
+      <input type="range" id="swp-k" min="-1.5" max="1.5" step="0.05" value="1.0" />
+    </label>
+    <label class="swp-ctrl">
+      <span>Distance <code>r</code> <strong id="swp-r-val">1.00</strong></span>
+      <input type="range" id="swp-r" min="0.4" max="3.0" step="0.1" value="1.0" />
+    </label>
+    <label class="swp-ctrl">
+      <span>Phase lag <code>&alpha;</code> <strong id="swp-a-val">0.00 rad</strong></span>
+      <input type="range" id="swp-a" min="-1.5" max="1.5" step="0.05" value="0" />
+    </label>
+    <label class="swp-ctrl">
+      <span>Phase diff <code>&Delta;&theta;</code> <strong id="swp-dt-val">+60°</strong></span>
+      <input type="range" id="swp-dt" min="-180" max="180" step="5" value="60" />
+    </label>
+  </div>
+</div>
+
+<script is:inline>
+  (function () {
+    var kIn = document.getElementById('swp-k');
+    var rIn = document.getElementById('swp-r');
+    var aIn = document.getElementById('swp-a');
+    var dtIn = document.getElementById('swp-dt');
+    var animBtn = document.getElementById('swp-anim-btn');
+    if (!kIn || !rIn || !aIn || !dtIn || !animBtn) return;
+
+    // Build rainbow ring once
+    var ringGroup = document.getElementById('swp-ring-segs');
+    var cx = 130, cy = 95, rad = 64, segs = 48;
+    for (var s = 0; s < segs; s++) {
+      var a0 = (s / segs) * Math.PI * 2;
+      var a1 = ((s + 1.15) / segs) * Math.PI * 2;
+      var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      var x0 = cx + rad * Math.cos(a0), y0 = cy - rad * Math.sin(a0);
+      var x1 = cx + rad * Math.cos(a1), y1 = cy - rad * Math.sin(a1);
+      path.setAttribute('d', 'M ' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' A ' + rad + ' ' + rad + ' 0 0 0 ' + x1.toFixed(1) + ' ' + y1.toFixed(1));
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', 'hsl(' + Math.round((s / segs) * 360) + ', 80%, 56%)');
+      path.setAttribute('stroke-width', '5');
+      path.setAttribute('opacity', '0.45');
+      ringGroup.appendChild(path);
+    }
+
+    var thetaI = 0.25;
+    var thetaJ = thetaI + (60 * Math.PI) / 180;
+    var animId = null;
+
+    function phaseColor(radAngle) {
+      var deg = (((radAngle * 180) / Math.PI) % 360 + 360) % 360;
+      return 'hsl(' + deg.toFixed(0) + ', 82%, 58%)';
+    }
+
+    function wrapPi(a) {
+      while (a > Math.PI) a -= Math.PI * 2;
+      while (a < -Math.PI) a += Math.PI * 2;
+      return a;
+    }
+
+    function render() {
+      var K = parseFloat(kIn.value);
+      var r = parseFloat(rIn.value);
+      var alpha = parseFloat(aIn.value);
+      var dTheta = wrapPi(thetaJ - thetaI);
+
+      document.getElementById('swp-k-val').textContent = (K >= 0 ? '+' : '') + K.toFixed(2);
+      document.getElementById('swp-r-val').textContent = r.toFixed(2);
+      document.getElementById('swp-a-val').textContent = (alpha >= 0 ? '+' : '') + alpha.toFixed(2) + ' rad';
+      var degDiff = Math.round((dTheta * 180) / Math.PI);
+      document.getElementById('swp-dt-val').textContent = (degDiff >= 0 ? '+' : '') + degDiff + '°';
+
+      var xi = cx + rad * Math.cos(thetaI), yi = cy - rad * Math.sin(thetaI);
+      var xj = cx + rad * Math.cos(thetaJ), yj = cy - rad * Math.sin(thetaJ);
+      var targetAngle = thetaJ - alpha;
+      var xt = cx + rad * Math.cos(targetAngle), yt = cy - rad * Math.sin(targetAngle);
+
+      document.getElementById('swp-hand-i').setAttribute('x2', xi.toFixed(1));
+      document.getElementById('swp-hand-i').setAttribute('y2', yi.toFixed(1));
+      document.getElementById('swp-dot-i').setAttribute('cx', xi.toFixed(1));
+      document.getElementById('swp-dot-i').setAttribute('cy', yi.toFixed(1));
+      document.getElementById('swp-dot-i').setAttribute('fill', phaseColor(thetaI));
+      document.getElementById('swp-lbl-i').setAttribute('x', xi.toFixed(1));
+      document.getElementById('swp-lbl-i').setAttribute('y', (yi + 4).toFixed(1));
+
+      document.getElementById('swp-hand-j').setAttribute('x2', xj.toFixed(1));
+      document.getElementById('swp-hand-j').setAttribute('y2', yj.toFixed(1));
+      document.getElementById('swp-dot-j').setAttribute('cx', xj.toFixed(1));
+      document.getElementById('swp-dot-j').setAttribute('cy', yj.toFixed(1));
+      document.getElementById('swp-dot-j').setAttribute('fill', phaseColor(thetaJ));
+      document.getElementById('swp-lbl-j').setAttribute('x', xj.toFixed(1));
+      document.getElementById('swp-lbl-j').setAttribute('y', (yj + 3.5).toFixed(1));
+
+      var showLag = Math.abs(alpha) > 0.02;
+      document.getElementById('swp-target-line').setAttribute('opacity', showLag ? '0.9' : '0');
+      document.getElementById('swp-target-dot').setAttribute('opacity', showLag ? '1' : '0');
+      document.getElementById('swp-target-line').setAttribute('x2', xt.toFixed(1));
+      document.getElementById('swp-target-line').setAttribute('y2', yt.toFixed(1));
+      document.getElementById('swp-target-dot').setAttribute('cx', xt.toFixed(1));
+      document.getElementById('swp-target-dot').setAttribute('cy', yt.toFixed(1));
+
+      var dti = (K / r) * Math.sin(dTheta - alpha);
+      document.getElementById('swp-vel-txt').textContent = 'dθ_i/dt = ' + (dti >= 0 ? '+' : '') + dti.toFixed(2) + ' rad/s';
+
+      // Plot curve
+      var px0 = 34, px1 = 302, pyMid = 95, pyScale = 30;
+      var toX = function (a) { return px0 + ((a + Math.PI) / (2 * Math.PI)) * (px1 - px0); };
+      var toY = function (v) { return Math.max(18, Math.min(172, pyMid - v * pyScale)); };
+
+      var pathD = '';
+      for (var k = 0; k <= 80; k++) {
+        var a = -Math.PI + (k / 80) * 2 * Math.PI;
+        var v = (K / r) * Math.sin(a - alpha);
+        pathD += (k === 0 ? 'M' : 'L') + toX(a).toFixed(1) + ' ' + toY(v).toFixed(1);
+      }
+      document.getElementById('swp-curve').setAttribute('d', pathD);
+
+      var curX = toX(dTheta), curY = toY(dti);
+      document.getElementById('swp-cur-line').setAttribute('x1', curX.toFixed(1));
+      document.getElementById('swp-cur-line').setAttribute('x2', curX.toFixed(1));
+      document.getElementById('swp-cur-line').setAttribute('y2', curY.toFixed(1));
+      document.getElementById('swp-cur-dot').setAttribute('cx', curX.toFixed(1));
+      document.getElementById('swp-cur-dot').setAttribute('cy', curY.toFixed(1));
+
+      var exp = document.getElementById('swp-explain');
+      if (Math.abs(K) < 0.03) {
+        exp.textContent = 'K = 0: phases are uncoupled. Each oscillator keeps its own beat (which lets J sort colors into a Rainbow Ring).';
+      } else if (Math.abs(alpha) > 0.05) {
+        exp.textContent = 'Phase lag α shifts the zero crossing (amber marker): i chases θ_j − α instead of θ_j, causing both clocks to drift together!';
+      } else if (K > 0) {
+        exp.textContent = 'K > 0 (synchronizing): nearby clocks pull toward the same phase; halving distance r doubles the pull.';
+      } else {
+        exp.textContent = 'K < 0 (desynchronizing): clocks actively push apart toward opposite sides of the wheel (Δθ = ±180°).';
+      }
+    }
+
+    dtIn.addEventListener('input', function () {
+      thetaJ = thetaI + (parseFloat(dtIn.value) * Math.PI) / 180;
+      render();
+    });
+    kIn.addEventListener('input', render);
+    rIn.addEventListener('input', render);
+    aIn.addEventListener('input', render);
+
+    function tick() {
+      var K = parseFloat(kIn.value);
+      var r = parseFloat(rIn.value);
+      var alpha = parseFloat(aIn.value);
+      var dt = 0.025;
+      var dti = (K / r) * Math.sin(thetaJ - thetaI - alpha);
+      var dtj = (K / r) * Math.sin(thetaI - thetaJ - alpha);
+      thetaI += (0.4 + dti) * dt;
+      thetaJ += (0.4 + dtj) * dt;
+      dtIn.value = String(Math.round((wrapPi(thetaJ - thetaI) * 180) / Math.PI));
+      render();
+      animId = requestAnimationFrame(tick);
+    }
+
+    animBtn.addEventListener('click', function () {
+      if (animId !== null) {
+        cancelAnimationFrame(animId);
+        animId = null;
+        animBtn.textContent = 'Evolve Clocks';
+        animBtn.classList.remove('active');
+      } else {
+        animBtn.textContent = 'Pause Clocks';
+        animBtn.classList.add('active');
+        animId = requestAnimationFrame(tick);
+      }
+    });
+
+    render();
+  })();
+</script>
+
+<style>
+  .swp-widget {
+    margin: 1.5rem 0 1.8rem;
+    padding: 1.15rem 1.25rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .swp-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    margin-bottom: 0.9rem;
+    padding-bottom: 0.7rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .swp-kicker {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+
+  .swp-title {
+    font-family: var(--serif);
+    font-size: 1.08rem;
+    font-weight: 700;
+    color: var(--ink-strong);
+  }
+
+  .swp-btn {
+    appearance: none;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent);
+    border-radius: 999px;
+    padding: 0.3rem 0.8rem;
+    font-family: var(--sans);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .swp-btn.active {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+
+  .swp-grid {
+    display: grid;
+    grid-template-columns: 0.88fr 1.12fr;
+    gap: 0.9rem;
+    margin-bottom: 0.95rem;
+  }
+
+  .swp-box {
+    background: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.7rem 0.8rem;
+  }
+
+  .swp-box-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--ink-muted);
+    margin-bottom: 0.35rem;
+  }
+
+  .swp-box svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .swp-explain {
+    margin-top: 0.35rem;
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+    line-height: 1.45;
+  }
+
+  .swp-controls {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.8rem;
+  }
+
+  .swp-ctrl {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+  }
+
+  .swp-ctrl span {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.3rem;
+  }
+
+  .swp-ctrl strong {
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    color: var(--ink-strong);
+  }
+
+  .swp-ctrl input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  @media (max-width: 780px) {
+    .swp-grid {
+      grid-template-columns: 1fr;
+    }
+    .swp-controls {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+</style>
