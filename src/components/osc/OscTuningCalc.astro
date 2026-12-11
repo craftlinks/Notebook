@@ -1,0 +1,73 @@
+---
+/**
+ * Interactive volts-per-octave & exp2 lookup-table tuning calculator.
+ */
+---
+
+<figure class="osc-card" id="osc-tuning-calc">
+  <div class="osc-head">
+    <div>
+      <div class="osc-eyebrow">Interactive Calculator</div>
+      <div class="osc-title">Volts-per-Octave &amp; <code>exp2</code> Table Inspector</div>
+    </div>
+  </div>
+
+  <div class="osc-controls">
+    <label class="osc-ctl">
+      <span>Base frequency knob</span>
+      <output id="t-hz-o"></output>
+      <input type="range" id="t-hz" min="0" max="1000" step="1" value="447" />
+    </label>
+    <label class="osc-ctl">
+      <span>Pitch offset (semitones)</span>
+      <output id="t-st-o"></output>
+      <input type="range" id="t-st" min="-60" max="60" step="1" value="0" />
+    </label>
+  </div>
+
+  <dl class="osc-readout">
+    <div><dt>Clamped target Hz</dt><dd id="t-out-hz"></dd></div>
+    <div><dt>Integer increment &Delta;</dt><dd id="t-out-inc"></dd></div>
+    <div><dt>Actual played Hz</dt><dd id="t-out-real"></dd></div>
+    <div><dt>Truncation detune</dt><dd id="t-out-err"></dd></div>
+    <div><dt>Samples per cycle</dt><dd id="t-out-spc"></dd></div>
+    <div><dt><code>exp2</code> LUT rel. error</dt><dd id="t-out-exp"></dd></div>
+  </dl>
+
+  <p class="osc-cap">
+    The base frequency is rounded to <code>f32</code> exactly as the kernel receives it, and the pitch offset advances in
+    semitones (1/12 octave). Even across a &plusmn;5-octave swing, the 1,025-entry lookup table stays within
+    5.7&nbsp;&times;&nbsp;10<sup>&minus;8</sup> relative error—and hits <code>0</code> error at every whole octave.
+  </p>
+</figure>
+
+<script is:inline>
+  (function () {
+    const P = window.OscPlot;
+    if (!P) return;
+    const { T, RATE, f32, MINUS, group, hex, logMap } = P;
+    const $ = (id) => document.getElementById(id);
+
+    function tuneUpdate() {
+      const knob = f32(Number(logMap($('t-hz').value / 1000, 20, 20000).toPrecision(4)));
+      const semitones = Number($('t-st').value);
+      const octaves = f32(semitones / 12);
+      const hz = T.hzOf(knob, octaves, T.FREQUENCY_MIN_HZ, T.FREQUENCY_MAX_HZ);
+      const increment = T.incrementOf(knob, octaves);
+      const played = (increment * RATE) / T.CYCLE;
+      const truth = Math.pow(2, octaves);
+      $('t-hz-o').textContent = knob.toPrecision(6).replace(/\.?0+$/, '') + ' Hz';
+      $('t-st-o').textContent = (semitones > 0 ? '+' : semitones < 0 ? MINUS : '') + Math.abs(semitones) + ' st';
+      $('t-out-hz').textContent = hz.toFixed(4) + ' Hz';
+      $('t-out-inc').textContent = group(increment) + ' · ' + hex(increment);
+      $('t-out-real').textContent = played.toFixed(7) + ' Hz';
+      $('t-out-err').textContent = ((hz - played) * 1e6).toFixed(2) + ' µHz flat';
+      $('t-out-spc').textContent = (T.CYCLE / increment).toFixed(3);
+      $('t-out-exp').textContent = (Math.abs(T.exp2(octaves) - truth) / truth).toExponential(1);
+    }
+
+    $('t-hz').addEventListener('input', tuneUpdate);
+    $('t-st').addEventListener('input', tuneUpdate);
+    tuneUpdate();
+  })();
+</script>

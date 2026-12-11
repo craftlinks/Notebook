@@ -1,0 +1,321 @@
+---
+/**
+ * Live browser verification suite re-running all 11 core test invariants from
+ * the Zig oscillator kernel against the bit-exact JavaScript port, plus a
+ * collapsible/copyable source viewer for osc.js.
+ */
+---
+
+<div class="osc-card" id="osc-checks-card">
+  <div class="osc-head">
+    <div>
+      <div class="osc-eyebrow">Live Verification Suite</div>
+      <div class="osc-title">11 Kernel Invariants Running in Your Browser</div>
+    </div>
+    <button type="button" class="osc-btn" id="checks-rerun">Re-run checks</button>
+  </div>
+
+  <div class="table-wrap" style="margin: 0.6rem 0 0;">
+    <table>
+      <thead>
+        <tr>
+          <th>Status</th>
+          <th>Invariant tested</th>
+          <th>Measured here</th>
+        </tr>
+      </thead>
+      <tbody id="checks-body"></tbody>
+    </table>
+  </div>
+
+  <details class="osc-src-details">
+    <summary>Inspect &amp; copy the full bit-exact JavaScript port (<code>osc.js</code>)</summary>
+    <div class="osc-src-bar">
+      <span><code>osc.js</code> &middot; self-contained DSP port + FFT analysis</span>
+      <button type="button" class="osc-btn" id="src-copy">Copy source</button>
+    </div>
+    <pre class="osc-src-pre" id="osc-src" tabindex="0"></pre>
+  </details>
+</div>
+
+<style>
+  .osc-src-details {
+    margin-top: 1.1rem;
+    border-top: 1px solid var(--border);
+    padding-top: 0.9rem;
+  }
+
+  .osc-src-details summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: var(--accent);
+    user-select: none;
+  }
+
+  .osc-src-details summary:hover {
+    color: var(--accent-hover);
+  }
+
+  .osc-src-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin: 0.75rem 0 0.45rem;
+    font-size: 0.82rem;
+    color: var(--ink-muted);
+  }
+
+  .osc-src-pre {
+    max-height: 460px;
+    overflow: auto;
+    margin: 0;
+    font-size: 0.78rem;
+    line-height: 1.5;
+  }
+</style>
+
+<script is:inline>
+  (function () {
+    const P = window.OscPlot;
+    if (!P) return;
+    const { T, A, RATE, N, f32, group, signed } = P;
+    const $ = (id) => document.getElementById(id);
+
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const BLENDS = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4];
+    const make = (increment, width) => new T.Oscillator({ increment, width: T.widthOf(width), seed: 1 });
+
+    function aliasRender(shape, width, cycles) {
+      const increment = cycles * (T.CYCLE / N);
+      const oscillator = new T.Oscillator({ increment, width: T.widthOf(width), seed: 1 });
+      const limited = new Float32Array(N);
+      for (let i = 0; i < N; i++) limited[i] = oscillator.next(shape);
+      const naive = new Float32Array(N);
+      A.naiveRender(shape, increment, T.widthOf(width), naive);
+      return { limited: A.measure(limited, cycles), naive: A.measure(naive, cycles) };
+    }
+
+    const checks = [
+      {
+        claim: '440 Hz at pitch 0 gives Δ = 39,370,533, and +1 octave matches 880 Hz exactly.',
+        run() {
+          const base = T.incrementOf(440, 0);
+          return [base === 39370533 && T.incrementOf(440, 1) === T.incrementOf(880, 0), 'Δ = ' + group(base)];
+        },
+      },
+      {
+        claim: 'All four periodic waveforms cross 0 rising at phase 0 and peak with the sine.',
+        run() {
+          let pass = true;
+          for (let shape = 0; shape < 4; shape++) {
+            const oscillator = make(T.incrementOf(100, 0), 0.5);
+            pass = pass && Math.abs(oscillator.next(shape)) < 1e-6 && oscillator.next(shape) > 0;
+            oscillator.phase = T.QUARTER_CYCLE;
+            pass = pass && oscillator.next(shape) > 0.4;
+            oscillator.phase = 3 * T.QUARTER_CYCLE;
+            pass = pass && oscillator.next(shape) < -0.4;
+          }
+          return [pass, 'sine, triangle, saw, square'];
+        },
+      },
+      {
+        claim: 'Zero overshoot: no sample exceeds ±1 across 26 pitches (20 Hz–20 kHz), 3 widths, 5 shapes.',
+        run() {
+          let peak = 0;
+          let count = 0;
+          for (let step = 0; step < 26; step++) {
+            const increment = T.incrementOf(Math.min(20 * Math.pow(2, step * 0.4), 20000), 0);
+            for (const width of [0.05, 0.5, 0.95]) {
+              for (let shape = 0; shape <= 4; shape++) {
+                const oscillator = make(increment, width);
+                for (let i = 0; i < 4800; i++) peak = Math.max(peak, Math.abs(oscillator.next(shape)));
+                count += 4800;
+              }
+            }
+          }
+          return [peak <= 1, 'peak ' + peak.toFixed(6) + ' over ' + group(count) + ' samples'];
+        },
+      },
+      {
+        claim: 'One full hour at 440 Hz (172.8M adds) lands on exact closed-form phase 4,200,503,296.',
+        async run() {
+          const increment = T.incrementOf(440, 0);
+          let phase = 0;
+          const frames = 3600 * RATE;
+          for (let done = 0; done < frames; ) {
+            const until = Math.min(frames, done + 24000000);
+            for (; done < until; done++) phase = (phase + increment) >>> 0;
+            await pause();
+          }
+          const closed = Number((BigInt(frames) * BigInt(increment)) % 4294967296n);
+          return [phase === 4200503296 && closed === phase, group(phase) + ' after 172.8M adds'];
+        },
+      },
+      {
+        claim: 'Phase-modulated path at offset 0 matches unmodulated path bit-for-bit across a 2-octave sweep.',
+        run() {
+          let pass = true;
+          for (const shape of BLENDS) {
+            const plain = make(T.incrementOf(220, 0), 0.3);
+            const moved = make(T.incrementOf(220, 0), 0.3);
+            for (let frame = 0; frame < 4800; frame++) {
+              const octaves = f32(-1 + f32(f32(2 * frame) / 4799));
+              plain.tune(T.incrementOf(220, octaves));
+              moved.tune(T.incrementOf(220, octaves));
+              pass = pass && Object.is(plain.next(shape), moved.nextAt(shape, 0));
+            }
+          }
+          return [pass, '9 blends × 4,800 frames'];
+        },
+      },
+      {
+        claim: 'A +0.25 cycle phase offset turns the sine into a cosine within 1e-6.',
+        run() {
+          const kernel = make(1 << 25, 0.5);
+          let worst = 0;
+          for (let frame = 0; frame < 4800; frame++) {
+            worst = Math.max(worst, Math.abs(kernel.nextAt(0, T.offsetOf(0.25)) - f32(Math.cos((2 * Math.PI * frame) / 128))));
+          }
+          return [worst < 1e-6, 'max error ' + worst.toExponential(1)];
+        },
+      },
+      {
+        claim: 'Hash noise is deterministic, mean within 0.01 of 0, and seeds 1 & 2 correlate below 0.02.',
+        run() {
+          const first = new T.Oscillator({ increment: 1 << 20, width: T.HALF_CYCLE, seed: 1 });
+          const again = new T.Oscillator({ increment: 1 << 20, width: T.HALF_CYCLE, seed: 1 });
+          const other = new T.Oscillator({ increment: 1 << 20, width: T.HALF_CYCLE, seed: 2 });
+          let sum = 0;
+          let product = 0;
+          let squares = 0;
+          let same = true;
+          for (let i = 0; i < RATE; i++) {
+            const value = first.next(4);
+            same = same && value === again.next(4) && value >= -1 && value < 1;
+            const unrelated = other.next(4);
+            sum += value;
+            product += value * unrelated;
+            squares += value * value;
+          }
+          const mean = sum / RATE;
+          const r = product / squares;
+          return [same && Math.abs(mean) < 0.01 && Math.abs(r) < 0.02, 'mean ' + signed(mean, 4) + ', r = ' + signed(r, 4)];
+        },
+      },
+      {
+        claim: 'Saw, square, 10% pulse, and triangle suppress worst alias by ≥ 15 dB across 12 pitches.',
+        async run() {
+          let margin = Infinity;
+          for (const [shape, width] of [[2, 0.5], [3, 0.5], [3, 0.1], [1, 0.5]]) {
+            for (const cycles of [3, 7, 13, 27, 55, 109, 219, 437, 873, 1747, 2561, 3413]) {
+              const result = aliasRender(shape, width, cycles);
+              margin = Math.min(margin, result.naive.foldedDbc - result.limited.foldedDbc);
+            }
+            await pause();
+          }
+          return [margin >= 15, 'min margin +' + margin.toFixed(1) + ' dB (48 cases)'];
+        },
+      },
+      {
+        claim: 'Every harmonic of a 2.56 kHz saw matches its exact ideal × sinc⁴ amplitude within 1e-5.',
+        run() {
+          const cycles = 437;
+          const oscillator = make(cycles * (T.CYCLE / N), 0.5);
+          const samples = new Float32Array(N);
+          for (let i = 0; i < N; i++) samples[i] = oscillator.next(2);
+          const power = A.powerSpectrum(samples);
+          let worst = 0;
+          for (let h = 1; h * cycles < N / 2; h++) {
+            const u = (h * cycles) / N;
+            const expected = (2 / (Math.PI * h)) * Math.pow(Math.sin(Math.PI * u) / (Math.PI * u), 4);
+            worst = Math.max(worst, Math.abs(Math.sqrt(2 * power[h * cycles]) - expected));
+          }
+          return [worst < 1e-5, 'max diff ' + worst.toExponential(1) + ' (9 harmonics)'];
+        },
+      },
+      {
+        claim: 'Sine phase-modulated at I = 1 rad matches Bessel J₀–J₄ sidebands within 1e-5.',
+        run() {
+          const carrier = make(256 * (T.CYCLE / N), 0.5);
+          const amount = f32(1 / (2 * Math.PI));
+          let modulatorPhase = 0;
+          const samples = new Float32Array(N);
+          for (let i = 0; i < N; i++) {
+            const offset = T.offsetOf(f32(T.sine(modulatorPhase) * amount));
+            modulatorPhase = (modulatorPhase + 32 * (T.CYCLE / N)) >>> 0;
+            samples[i] = carrier.nextAt(0, offset);
+          }
+          const power = A.powerSpectrum(samples);
+          const bessel = [0.765198, 0.440051, 0.114903, 0.019563, 0.002477];
+          let worst = 0;
+          bessel.forEach((expected, order) => {
+            worst = Math.max(worst, Math.abs(Math.sqrt(2 * power[256 + 32 * order]) - expected));
+            worst = Math.max(worst, Math.abs(Math.sqrt(2 * power[256 - 32 * order]) - expected));
+          });
+          return [worst < 1e-5, 'max diff ' + worst.toExponential(1) + ' (J₀–J₄)'];
+        },
+      },
+      {
+        claim: 'Max analog drift stays strictly within ±50 cents over one full simulated hour.',
+        async run() {
+          const curve = new T.Drift(1);
+          let peak = 0;
+          for (let done = 0; done < 2700000; ) {
+            const until = Math.min(2700000, done + 900000);
+            for (; done < until; done++) peak = Math.max(peak, Math.abs(curve.next(1)));
+            await pause();
+          }
+          const cents = 1200 * T.DRIFT_MAX_OCTAVES * peak;
+          return [peak <= 1, 'peak excursion ' + cents.toFixed(1) + ' cents'];
+        },
+      },
+    ];
+
+    let running = false;
+    async function checksRun() {
+      if (running) return;
+      running = true;
+      const body = $('checks-body');
+      body.innerHTML = checks
+        .map((c) => '<tr><td><span class="osc-pill wait">queued</span></td><td>' + c.claim + '</td><td class="osc-num"></td></tr>')
+        .join('');
+      for (let i = 0; i < checks.length; i++) {
+        await pause();
+        const row = body.rows[i];
+        try {
+          const [pass, detail] = await checks[i].run();
+          row.cells[0].innerHTML = pass ? '<span class="osc-pill">pass</span>' : '<span class="osc-pill fail">fail</span>';
+          row.cells[2].textContent = detail;
+        } catch (err) {
+          row.cells[0].innerHTML = '<span class="osc-pill fail">error</span>';
+          row.cells[2].textContent = String(err.message || err);
+        }
+      }
+      running = false;
+    }
+
+    $('checks-rerun').addEventListener('click', checksRun);
+
+    const srcText = window.thrumOscFactory.toString() + '\n\n' + window.thrumAnalysisFactory.toString() + '\n';
+    $('osc-src').textContent = srcText;
+    $('src-copy').addEventListener('click', async () => {
+      const btn = $('src-copy');
+      try {
+        await navigator.clipboard.writeText(srcText);
+        btn.textContent = 'Copied!';
+      } catch (_) {
+        const range = document.createRange();
+        range.selectNodeContents($('osc-src'));
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        btn.textContent = 'Selected (press Ctrl+C)';
+      }
+      setTimeout(() => { btn.textContent = 'Copy source'; }, 2000);
+    });
+
+    setTimeout(checksRun, 800);
+  })();
+</script>

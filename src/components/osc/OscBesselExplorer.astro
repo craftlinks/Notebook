@@ -1,0 +1,131 @@
+---
+/**
+ * Interactive Phase Modulation Bessel sideband verifier: compares the FFT of
+ * a 1500 Hz sine carrier phase-modulated by a 187.5 Hz sine against exact |J_k(I)|.
+ */
+---
+
+<figure class="osc-card" id="osc-bessel-explorer">
+  <div class="osc-head">
+    <div>
+      <div class="osc-eyebrow">Interactive FM / PM Spectrum</div>
+      <div class="osc-title">Phase Modulation Sidebands vs. Bessel Predictions |<i>J<sub>k</sub></i>(<i>I</i>)|</div>
+    </div>
+  </div>
+
+  <div class="osc-controls">
+    <label class="osc-ctl">
+      <span>Modulation index <i>I</i> (radians)</span>
+      <output id="m-index-o"></output>
+      <input type="range" id="m-index" min="0" max="5" step="0.05" value="1" />
+    </label>
+  </div>
+
+  <div class="osc-panel">
+    <p class="osc-panel-label"><b>1,500 Hz sine modulated by 187.5 Hz sine</b><span>bars = measured FFT &middot; ticks = |<i>J<sub>k</sub></i>(<i>I</i>)|</span></p>
+    <canvas class="osc-cv" id="m-cv" role="img" aria-label="Measured sideband amplitudes compared to Bessel function ticks"></canvas>
+  </div>
+
+  <div class="osc-legend">
+    <span><i class="osc-sw s1" style="height: 10px; width: 7px;"></i>Measured from port output</span>
+    <span><i class="osc-sw tick"></i>Theoretical |<i>J<sub>k</sub></i>(<i>I</i>)|</span>
+  </div>
+
+  <dl class="osc-readout">
+    <div><dt>Max |measured &minus; theory|</dt><dd id="m-diff"></dd></div>
+    <div><dt>Modulation depth (cycles)</dt><dd id="m-cycles"></dd></div>
+  </dl>
+
+  <p class="osc-cap">
+    256 carrier cycles and 32 modulator cycles fit evenly into 8,192 samples, isolating every sideband in a single FFT
+    bin. Push <code>I</code> past <code>4.0 rad</code> to watch the lowest sidebands cross 0&nbsp;Hz and fold back as
+    negative-frequency reflections—exactly as classic DX-style FM theory predicts. Hover any bar to inspect.
+  </p>
+</figure>
+
+<script is:inline>
+  (function () {
+    const P = window.OscPlot;
+    if (!P) return;
+    const { T, A, N, f32, C, MINUS, fit, axes, hover, registerFigure } = P;
+    const $ = (id) => document.getElementById(id);
+
+    const pm = { measured: [], predicted: [], axes: null };
+    const PM_ORDERS = [];
+    for (let k = -7; k <= 9; k++) PM_ORDERS.push(k);
+
+    function pmCompute() {
+      const index = Number($('m-index').value);
+      const amount = f32(index / (2 * Math.PI));
+      const carrier = new T.Oscillator({ increment: 256 * (T.CYCLE / N), width: T.widthOf(0.5), seed: 1 });
+      let modulatorPhase = 0;
+      const modulatorIncrement = 32 * (T.CYCLE / N);
+      const samples = new Float32Array(N);
+      for (let i = 0; i < N; i++) {
+        const offset = T.offsetOf(f32(T.sine(modulatorPhase) * amount));
+        modulatorPhase = (modulatorPhase + modulatorIncrement) >>> 0;
+        samples[i] = carrier.nextAt(0, offset);
+      }
+      const power = A.powerSpectrum(samples);
+      pm.measured = PM_ORDERS.map((k) => Math.sqrt(2 * power[256 + 32 * k]));
+      pm.predicted = PM_ORDERS.map((k) => Math.abs(A.bessel(Math.abs(k), index)));
+      let worst = 0;
+      for (let i = 0; i < PM_ORDERS.length; i++) worst = Math.max(worst, Math.abs(pm.measured[i] - pm.predicted[i]));
+      $('m-index-o').textContent = index.toFixed(2) + ' rad';
+      $('m-diff').textContent = worst < 1e-4 ? worst.toExponential(1) : worst.toFixed(4);
+      $('m-cycles').textContent = amount.toFixed(4) + ' cycles';
+    }
+
+    function pmDraw() {
+      const g = fit($('m-cv'));
+      const a = axes(g, {
+        x0: -7.7, x1: 9.7, y0: 0, y1: 1.05,
+        xt: [-6, -4, -2, 0, 2, 4, 6, 8].map((k) => [k, String(1500 + 187.5 * k)]),
+        yt: [[0, '0'], [0.25, '0.25'], [0.5, '0.5'], [0.75, '0.75'], [1, '1']], xl: 'hertz', yl: 'amplitude',
+      });
+      pm.axes = a;
+      const { ctx } = g;
+      const half = Math.max(2.5, Math.min(7, (a.pw / PM_ORDERS.length) * 0.24));
+      PM_ORDERS.forEach((k, i) => {
+        const x = a.fx(k);
+        const y = a.fy(pm.measured[i]);
+        const height = a.bottom - y;
+        if (height > 0.5) {
+          const radius = Math.min(3, height);
+          ctx.beginPath();
+          ctx.moveTo(x - half, a.bottom);
+          ctx.lineTo(x - half, y + radius);
+          ctx.quadraticCurveTo(x - half, y, x - half + radius, y);
+          ctx.lineTo(x + half - radius, y);
+          ctx.quadraticCurveTo(x + half, y, x + half, y + radius);
+          ctx.lineTo(x + half, a.bottom);
+          ctx.fillStyle = C.s1;
+          ctx.fill();
+        }
+        const yp = Math.round(a.fy(pm.predicted[i])) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x - half - 4, yp);
+        ctx.lineTo(x + half + 4, yp);
+        ctx.strokeStyle = C.inkStrong;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      });
+    }
+
+    $('m-index').addEventListener('input', () => { pmCompute(); pmDraw(); });
+    hover($('m-cv'), (px) => {
+      const a = pm.axes;
+      if (!a || px < a.L || px > a.right) return null;
+      const k = Math.min(9, Math.max(-7, Math.round(a.ix(px))));
+      const i = k + 7;
+      return (
+        'k = ' + (k < 0 ? MINUS + -k : k) + ' · ' + (1500 + 187.5 * k) + ' Hz<br>' +
+        'measured: <b>' + pm.measured[i].toFixed(5) + '</b><br>' +
+        'theory |J<sub>' + Math.abs(k) + '</sub>|: <b>' + pm.predicted[i].toFixed(5) + '</b>'
+      );
+    });
+
+    pmCompute();
+    registerFigure(pmDraw);
+  })();
+</script>

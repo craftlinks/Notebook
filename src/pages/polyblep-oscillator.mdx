@@ -1,0 +1,593 @@
+---
+title: "Band-Limited Synthesis: Designing a 4-Point PolyBLEP Oscillator — CraftLinks"
+description: "How a 24-byte integer phase accumulator and a 4-point cubic B-spline polynomial patch eliminate harsh digital aliasing across morphing waveforms, phase modulation, and analog drift—built for Thrum, an upcoming AI-first modular synthesizer."
+layout: "../layouts/Layout.astro"
+kicker: "Audio DSP · Band-Limited Synthesis"
+heroTitle: "Band-Limited Synthesis: Designing a 4-Point PolyBLEP Oscillator"
+heroSubtitle: "How a 24-byte integer phase accumulator and a cubic B-spline polynomial patch silence harsh digital aliasing across morphing waveforms, phase modulation, and analog drift—built as the core voice for Thrum, an in-progress AI-first modular synthesizer."
+meta:
+  - label: "Core State"
+    value: "24 bytes/voice · u32 phase · zero heap allocs"
+  - label: "Band Limiting"
+    value: "4-point cubic B-spline polyBLEP & polyBLAMP"
+  - label: "Waveforms"
+    value: "Sine · Triangle · Saw · Pulse (PWM) · Hash Noise"
+  - label: "Context"
+    value: "Core oscillator for Thrum (native Zig + browser WASM, WIP)"
+toc:
+  - id: "overview"
+    label: "Why Oscillators Are Hard"
+  - id: "bench"
+    label: "Playable Audio Bench"
+  - id: "phase-pitch"
+    label: "Integer Phase & Pitch"
+  - id: "aliasing"
+    label: "The Aliasing Trap"
+  - id: "band-limiting"
+    label: "PolyBLEP & PolyBLAMP"
+  - id: "derivation"
+    label: "Deriving the Polynomials"
+  - id: "waveforms"
+    label: "Morphing & Hash Noise"
+  - id: "modulation"
+    label: "Phase Mod & Analog Drift"
+  - id: "engineering"
+    label: "Module & Live Verification"
+---
+
+import OscRuntime from '../components/osc/OscRuntime.astro';
+import OscSignalDiagram from '../components/osc/OscSignalDiagram.astro';
+import OscBench from '../components/osc/OscBench.astro';
+import OscPhaseDrift from '../components/osc/OscPhaseDrift.astro';
+import OscTuningCalc from '../components/osc/OscTuningCalc.astro';
+import OscAliasingCompare from '../components/osc/OscAliasingCompare.astro';
+import OscBellSlider from '../components/osc/OscBellSlider.astro';
+import OscEdgeInspector from '../components/osc/OscEdgeInspector.astro';
+import OscDerivExplorer from '../components/osc/OscDerivExplorer.astro';
+import OscShapesStrip from '../components/osc/OscShapesStrip.astro';
+import OscBesselExplorer from '../components/osc/OscBesselExplorer.astro';
+import OscDriftExplorer from '../components/osc/OscDriftExplorer.astro';
+import OscChecks from '../components/osc/OscChecks.astro';
+
+<OscRuntime />
+
+<section id="overview">
+
+## <span class="sec-num">01 · Overview</span>Why Digital Oscillators Are Harder Than They Look
+
+On paper, a digital synthesizer oscillator looks like a three-line exercise: increment a counter from `0` to `1`, wrap it back around when it hits `1`, and map that ramp to a sawtooth, square, or triangle wave. In practice, that textbook three-liner fails on almost every front that actually matters in an instrument:
+
+- **Harsh metallic aliasing:** Sharp geometric edges contain infinitely high harmonics. Sampling them naively folds those ultrasonic overtones straight back down into the audible band as out-of-tune phantom pitches that slide *downward* when you play *upward*.
+- **Subtle floating-point drift:** Repeatedly adding a small `f32` frequency step rounds unevenly across the cycle, causing oscillators to slip by whole cycles over an hour—and causing native and WebAssembly builds to diverge.
+- **Hidden runtime costs and overshoot:** Classic band-limiting fixes either burn memory on huge mip-mapped wavetables, multiply CPU cost with 8&times; oversampling, or use windowed `sinc` impulses whose negative lobes ring past $\pm 1$ and clip downstream modules.
+
+This notebook unpacks the math and DSP architecture behind the core oscillator I am building for **Thrum**—an in-progress, AI-first modular synthesizer system designed to run both natively (in Zig) and in the browser (via WebAssembly). Because an AI-driven modular engine needs patches to sound rich, modulate cleanly at audio rate, and render **bit-identically** across native and web hosts, the oscillator obeys five strict engineering invariants:
+
+1. **One `u32` integer holds the entire phase**—free wrapping, exact closed-form position after hours of playback, and exact integer distances to every discontinuity.
+2. **4-point cubic B-spline band limiting (polyBLEP &amp; polyBLAMP)**—no wavetables, no oversampling, and only a handful of multiplies on the four samples straddling an edge.
+3. **Guaranteed $\pm 1$ ceiling**—every sample is a nonnegative weighted average of the ideal wave, so it can *never* ring or overshoot at any pitch or pulse width.
+4. **Zero `libm` calls on the audio path**—compile-time lookup tables for sine and $2^x$ pitch conversion guarantee identical bits on every CPU and WASM runtime.
+5. **24 bytes per voice kernel**—six 32-bit words hold the entire oscillator state, with zero heap allocations.
+
+Every interactive scope, spectrum analyzer, and live Web Audio sound on this page runs a **bit-exact JavaScript port** of the Zig DSP kernel (`osc.js`)—verified against 296,140 reference samples from the native build with zero differing bits.
+
+<OscSignalDiagram />
+
+</section>
+
+<section id="bench">
+
+## <span class="sec-num">02 · Live Bench</span>Hear &amp; Inspect the Oscillator Live
+
+Before diving into a single equation, listen to what the algorithm actually does. Press **Play**, click **High saw (aliasing test)**, slowly sweep the **Frequency** slider upward, and toggle **Band limiting** off and back on.
+
+With band limiting switched **off**, you will immediately hear gritty, descending ghost tones fighting the rising melody—and see a forest of crimson spikes erupting across the spectrum. Switch it back **on**, and those phantom tones collapse cleanly into the noise floor.
+
+<OscBench />
+
+</section>
+
+<section id="phase-pitch">
+
+## <span class="sec-num">03 · Phase &amp; Pitch</span>A 32-Bit Clock Face &amp; Table-Driven Octaves
+
+Almost every digital oscillator begins with a **phase accumulator**: a number tracking how far we are through one cycle of the waveform. Most tutorials store phase as a floating-point number in $[0, 1)$, adding `freq / sampleRate` each sample and subtracting `1.0` whenever it overflows. That works for a five-second demo, and quietly betrays you in a real instrument.
+
+### 1. Why a single `u32` beats floating-point phase
+
+Picture a clock face with $2^{32} = 4{,}294{,}967{,}296$ evenly spaced tick marks instead of 12. One complete trip around the dial is one cycle of the waveform. Each audio sample, we step forward by an integer increment $\Delta$:
+
+```zig
+pub fn next(oscillator: *Oscillator, shape: f32) f32 {
+    const value = oscillator.blend(shape, oscillator.phase, oscillator.increment);
+    oscillator.phase +%= oscillator.increment;
+    oscillator.frame +%= 1;
+    return value;
+}
+```
+
+In closed form, the phase at sample $n$ is simply:
+
+$$
+\varphi[n] = \left(\varphi[0] + n \cdot \Delta\right) \bmod 2^{32}
+$$
+
+And because $\Delta / 2^{32}$ is the fraction of a cycle covered per sample, multiplying by the sample rate $f_s$ gives the frequency $f$—or inverted, the integer increment needed for any target pitch:
+
+$$
+f = \frac{\Delta \cdot f_s}{2^{32}}, \qquad \Delta = \left\lfloor \frac{f \cdot 2^{32}}{f_s} \right\rfloor
+$$
+
+For concert A ($440\text{ Hz}$) at $48\text{ kHz}$, that yields $\Delta = \lfloor 440 \times 2^{32} / 48{,}000 \rfloor = 39{,}370{,}533$—advancing about $0.92\%$ of a cycle per sample ($\approx 109$ samples per cycle). Choosing a single unsigned integer buys four structural advantages at once:
+
+- **Wrapping is literally free:** Unsigned 32-bit overflow (`+%=`) *is* $\bmod\;2^{32}$. There is no comparison, no branch, and no `fmod` on the hot audio path.
+- **Uniform resolution around the entire circle:** Every part of the cycle has identical step size $2^{-32}$. An `f32` in $[0, 1)$ has $2^{-24}$ spacing near $1$ and much finer spacing near $0$, so the very same frequency step rounds differently depending on where in the cycle it lands.
+- **Exact closed-form state forever:** Integer addition has zero rounding error. Stepping one sample at a time for an hour ($172{,}800{,}000$ samples at 48 kHz) lands on the exact same 32-bit integer as computing $n \cdot \Delta \bmod 2^{32}$ directly—and guarantees bit-identical phase between native Zig and browser WASM.
+- **Exact integer distances to edges and table entries:** The phase elapsed since an edge at $e$ is a single wrapping subtraction `phase -% e`. Better yet, our 4,096-entry sine lookup table needs zero float-to-int conversion: the **top 12 bits** of `phase` index the table, and the **bottom 20 bits** linearly interpolate between neighboring entries.
+
+<div class="callout">
+  <div class="callout-title">Quantization Detune vs. Accumulator Drift</div>
+  <p>
+    Truncating $\Delta$ to an integer does introduce a tiny static pitch error of less than one tick per sample—at most
+    $f_s / 2^{32} \approx 11.2\;\mu\text{Hz}$ at 48&nbsp;kHz ($0.04$ cycles over an hour). Crucially, that offset is
+    <strong>constant and shared</strong> by every voice tuned to $\Delta$. A naive <code>f32</code> accumulator, by
+    contrast, suffers biased per-sample rounding that piles up unpredictably, slipping half a cycle to two full cycles
+    behind ideal phase within an hour. Watch both race below.
+  </p>
+</div>
+
+<OscPhaseDrift />
+
+### 2. Volts-per-octave pitch without `libm`
+
+In a modular synthesizer, pitch sources stack additively in **octaves** (the classic 1V/octave convention): a base frequency knob $f$ in hertz is transposed by the sum $p$ of the pitch knob, any frequency/pitch CV cables, and analog drift:
+
+$$
+\text{hz} = \operatorname{clamp}\!\left(f \cdot 2^{p},\; 20,\; 20{,}000\right), \qquad \Delta = \left\lfloor \text{hz} \cdot \frac{2^{32}}{f_s} \right\rfloor
+$$
+
+Because $2^{a + b} = 2^a \cdot 2^b$, adding $+1/12$ to $p$ always raises the pitch by exactly one semitone regardless of whether the oscillator sits at $55\text{ Hz}$ or $3{,}520\text{ Hz}$. Notice also the upper clamp at $20\text{ kHz}$: at $f_s = 48\text{ kHz}$, $\Delta_{\max} = 1{,}789{,}569{,}706 \lt 2^{31}$, which guarantees every cycle spans strictly more than two samples—an invariant our band-limiting logic depends on. (The scale factor $2^{32} / f_s$ is precomputed at compile time for 48, 96, and 192 kHz so tuning never divides at runtime.)
+
+Rather than calling the platform math library's `exp2f`—which can be slow and can disagree in its last ULPs across x86, ARM, and WebAssembly—we evaluate $2^p$ from a **1,025-entry compile-time lookup table** $T[i] = 2^{i / 1024}$ covering a single octave $u \in [0, 1]$ (with guard entry $T[1024] = 2.0$ so $i + 1$ never needs a bounds check):
+
+1. **Split whole and fractional octaves:** Because $2^{1.5833} = 2^1 \times 2^{0.5833}$, only the fractional part $u \in [0, 1)$ needs a table lookup; the integer octave is an exact power-of-two exponent scale.
+2. **Bias by $+16$ so truncation equals floor:** Negative exponents carry a classic C/Zig trap—truncating $-2.5$ toward zero yields $-2$ and remainder $-0.5$, which falls *outside* $[0, 1)$. Shifting the clamped input ($p \in [-10, +10]$) upward by $16$ guarantees $x = (p + 16) \cdot 1024 \gt 0$, turning hardware float-to-int truncation into a true mathematical floor! Subtracting $16$ back out recovers the exact octave.
+3. **Linearly interpolate neighboring entries:** With $w = \lfloor x \rfloor$,
+   $$
+   2^p \;\approx\; \operatorname{lerp}\!\left(T[w \bmod 1024],\; T[(w \bmod 1024) + 1],\; x - w\right) \cdot 2^{\lfloor w / 1024 \rfloor - 16}
+   $$
+
+How accurate is linear interpolation across 1,024 slices? For any smooth function $g$, linear interpolation over step $h$ has error bounded by $\frac{h^2}{8}\max|g''|$. Since $\frac{d^2}{du^2}(2^u) = (\ln 2)^2 \cdot 2^u$, the **relative** error across the entire octave is bounded by:
+
+$$
+\varepsilon_{\text{rel}} \le \frac{(\ln 2)^2}{8 \cdot 1024^2} \approx 5.7 \times 10^{-8}
+$$
+
+That is roughly **one ten-thousandth of a cent** ($\approx 0.000025\text{ Hz}$ at $440\text{ Hz}$), exact to the bit at every whole octave, and exactly $1.0$ at $p = 0$.
+
+<OscTuningCalc />
+
+</section>
+
+<section id="aliasing">
+
+## <span class="sec-num">04 · Aliasing</span>Why You Cannot Filter Out Phantom Tones Later
+
+A pure sine wave has only one frequency. A geometric sawtooth, square, or triangle wave is a completely different beast: its sharp cliff or corner requires an **infinite ladder of harmonics** to construct. For an ideal sawtooth at fundamental frequency $f$, every integer harmonic $h = 1, 2, 3, \dots$ is present with amplitude:
+
+$$
+A_h = \frac{2}{\pi h}
+$$
+
+Notice how slowly $1/h$ decays: the 10th harmonic is still only $-20\text{ dB}$ below the fundamental. Yet a discrete audio stream sampled at $f_s = 48{,}000\text{ Hz}$ can only represent frequencies below the **Nyquist limit** $f_s / 2 = 24{,}000\text{ Hz}$.
+
+When you compute a sawtooth directly from the phase (`2 * turns - 1`), you are point-sampling an infinite-bandwidth waveform. Every partial $h \cdot f$ above $24\text{ kHz}$ does not disappear—it **folds** back into $[0, 24\text{ kHz}]$ like a spinning wagon wheel filmed under a strobe light, landing at:
+
+$$
+f_{\text{alias}} = \left|\, h \cdot f - m \cdot f_s \,\right|
+$$
+
+where $m$ is the nearest integer multiple of the sample rate. Take a bright **$5{,}000\text{ Hz}$ sawtooth** sampled at $48{,}000\text{ Hz}$:
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th class="osc-num">Harmonic $h$</th>
+        <th class="osc-num">True freq $h \cdot f$</th>
+        <th class="osc-num">Wrap $m$</th>
+        <th class="osc-num">Heard at</th>
+        <th class="osc-num">Naive level</th>
+        <th class="osc-num">4-pt polyBLEP</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td class="osc-num">1</td><td class="osc-num">5,000 Hz</td><td class="osc-num">0</td><td class="osc-num">5,000 Hz</td><td class="osc-num">0.0 dB</td><td class="osc-num">0.0 dB</td><td>Fundamental</td></tr>
+      <tr><td class="osc-num">4</td><td class="osc-num">20,000 Hz</td><td class="osc-num">0</td><td class="osc-num">20,000 Hz</td><td class="osc-num">&minus;12.0 dB</td><td class="osc-num">&minus;22.6 dB</td><td>Genuine harmonic</td></tr>
+      <tr><td class="osc-num">5</td><td class="osc-num">25,000 Hz</td><td class="osc-num">1</td><td class="osc-num">23,000 Hz</td><td class="osc-num">&minus;14.0 dB</td><td class="osc-num">&minus;30.5 dB</td><td>Alias (near Nyquist)</td></tr>
+      <tr><td class="osc-num">7</td><td class="osc-num">35,000 Hz</td><td class="osc-num">1</td><td class="osc-num">13,000 Hz</td><td class="osc-num">&minus;16.9 dB</td><td class="osc-num">&minus;55.0 dB</td><td>Alias</td></tr>
+      <tr><td class="osc-num">9</td><td class="osc-num">45,000 Hz</td><td class="osc-num">1</td><td class="osc-num"><strong>3,000 Hz</strong></td><td class="osc-num">&minus;19.1 dB</td><td class="osc-num"><strong>&minus;112.8 dB</strong></td><td>Alias <em>below</em> fundamental!</td></tr>
+      <tr><td class="osc-num">10</td><td class="osc-num">50,000 Hz</td><td class="osc-num">1</td><td class="osc-num"><strong>2,000 Hz</strong></td><td class="osc-num">&minus;20.0 dB</td><td class="osc-num"><strong>&minus;131.3 dB</strong></td><td>Alias <em>below</em> fundamental!</td></tr>
+    </tbody>
+  </table>
+</div>
+
+Look at the 9th harmonic ($45\text{ kHz}$): between two samples at $48\text{ kHz}$, a $45\text{ kHz}$ sine rotates $45/48 = 0.9375$ of a full circle forward—which lands on the **exact same sample values** as a $3\text{ kHz}$ sine rotating $0.0625$ of a circle *backward* (just inverted in sign). Once those samples are written into the buffer, **no downstream low-pass filter can ever separate the phantom $3\text{ kHz}$ tone from a real $3\text{ kHz}$ tone.** They are mathematically indistinguishable.
+
+To prevent aliasing, you *must* attenuate high partials **before** the waveform is sampled.
+
+### Measuring aliasing with zero window leakage
+
+How do you measure aliasing cleanly in a unit test without FFT windowing sidelobes hiding quiet folded partials? Use a neat number-theoretic trick: render an **odd** integer number of cycles $c$ into a power-of-two window of $N = 8{,}192$ samples.
+
+Because $c$ is an integer, the waveform is strictly periodic across the FFT buffer—zero spectral leakage, no Hann window required. Better still, because $c$ is **odd** and $N$ is a **power of two**, $\gcd(c, N) = 1$: every genuine harmonic $h$ lands exclusively on bin $h \cdot c$, while a folded partial ($|h \cdot c - m \cdot N|$) can *never* land on a multiple of $c$. Every bin divisible by $c$ is pure signal; every bin in between is pure aliasing. Explore the difference across waveforms and pitches below.
+
+<OscAliasingCompare />
+
+</section>
+
+<section id="band-limiting">
+
+## <span class="sec-num">05 · Band Limiting</span>Smoothing Cliffs with a Cubic B-Spline (PolyBLEP &amp; PolyBLAMP)
+
+Since we cannot filter the waveform *after* sampling, we change *what* we sample: instead of point-sampling the infinitely sharp ideal waveform $w(t)$, we sample a **pre-smoothed** version of it—specifically, $w$ convolved with a 4-sample-wide bell curve $\beta(t)$ known as the **cubic B-spline**:
+
+$$
+y[n] = (w * \beta)(n)
+$$
+
+$$
+\beta(t) = \begin{cases}
+\dfrac{2}{3} - t^2 + \dfrac{|t|^3}{2}, & |t| \lt 1 \\[6pt]
+\dfrac{(2 - |t|)^3}{6}, & 1 \le |t| \lt 2 \\[6pt]
+0, & |t| \ge 2
+\end{cases}
+$$
+
+Here $t$ is measured **in samples** from the center of the bell. At first glance, evaluating a continuous convolution integral on every audio sample sounds impossibly expensive. That is where the central insight of **polyBLEP** (*polynomial band-limited step*) turns a hard continuous problem into four cheap lines of arithmetic.
+
+### Why we only patch four samples per edge
+
+Break a sawtooth into two ingredients: **straight climbing ramps** and **one vertical cliff** per cycle where the wave drops from $+1$ to $-1$.
+
+1. **Away from a cliff, convolution does literally nothing.** Because $\beta(t)$ is symmetric and its weights sum to $1$, averaging any straight line against $\beta$ returns the exact same line! Try it on three points $4, 5, 6$ with the bell's integer weights $\frac{1}{6}, \frac{4}{6}, \frac{1}{6}$: $\frac{1}{6}(4) + \frac{4}{6}(5) + \frac{1}{6}(6) = 5$. The lower neighbor cancels the higher neighbor identically. So more than 90% of the time, **the cheap naive waveform is already the exact convolved value.**
+2. **Near a cliff, we only add the pre-baked residual.** Sliding the bell across a unit hard step $u(x)$ turns the vertical cliff into a smooth S-curve $S(x) = \int_{-2}^{x} \beta(\tau)\,d\tau$ that completes its transition within $x \in (-2, +2)$ samples of the jump. The difference between that smooth S-curve and the naive hard step is the **4-point polyBLEP residual** $r(x) = S(x) - u(x)$:
+
+$$
+r(x) = \begin{cases}
+\dfrac{(x + 2)^4}{24}, & -2 \lt x \lt -1 \\[6pt]
+\dfrac{1}{2} + \dfrac{4x - 2x^3 - \frac{3}{4}x^4}{6}, & -1 \le x \lt 0 \\[6pt]
+-\dfrac{1}{2} + \dfrac{4x - 2x^3 + \frac{3}{4}x^4}{6}, & 0 \le x \lt 1 \\[6pt]
+-\dfrac{(2 - x)^4}{24}, & 1 \le x \lt 2
+\end{cases}
+$$
+
+To band-limit *any* jump of height $A$ (for instance $A = -2$ for a sawtooth falling from $+1$ to $-1$, or $A = +2$ for a rising square edge), we simply compute the naive waveform and add $A \cdot r(x)$ whenever a sample sits within $\pm 2$ samples of the edge!
+
+<OscBellSlider />
+
+### Handling corners: one integral up gives the polyBLAMP
+
+A triangle wave has **no vertical jumps**—its value is continuous everywhere. Yet a naive triangle still aliases, because its **slope** jumps instantaneously from $+4$/cycle to $-4$/cycle at the top peak (and back at the bottom trough).
+
+A sudden change in slope is simply a ramp $\max(0, t)$—which is the integral of a step! Because convolution commutes with integration, smoothing a unit slope corner with the very same cubic B-spline bell $\beta(t)$ adds a residual $R(x)$ equal to the running integral of $r(x)$. This is the **4-point polyBLAMP** (*polynomial band-limited ramp*):
+
+$$
+R(x) = \int_{-2}^{x} r(\tau)\,d\tau = \begin{cases}
+\dfrac{7}{30} - \dfrac{a}{2} + \dfrac{2a^2 - \frac{1}{2}a^4 + 0.15\,a^5}{6}, & a = |x| \lt 1 \\[6pt]
+\dfrac{(2 - a)^5}{120}, & 1 \le a \lt 2
+\end{cases}
+$$
+
+Notice the symmetry: the bell $\beta$ is even, its step residual $r(x)$ is **odd** ($r(-x) = -r(x)$), and the corner residual $R(x)$ is **even** again, peaking at $7/30 \approx 0.233$ right on the sharp corner and vanishing smoothly at $|x| = 2$.
+
+Inspect both residuals live below—notice how even squeezed down to **2.4 samples per cycle** (20 kHz at 48 kHz!), where consecutive edges overlap inside the 4-sample window, adding the residuals from the previous and next crossings still places every sample *dead on* the exact green convolved curve!
+
+<OscEdgeInspector />
+
+### Two huge payoffs—and one deliberate trade-off
+
+Choosing a cubic B-spline as our smoothing kernel buys two rare guarantees in real-time audio synthesis:
+
+1. **Zero overshoot, ever:** Because $\beta(t) \ge 0$ everywhere and $\int \beta(t)\,dt = 1$, every output sample is a **convex weighted average** of the ideal waveform. Since the ideal waveform never leaves $[-1, +1]$, the band-limited output can *never* exceed $\pm 1$ at any frequency, blend, or pulse width—enforced by an `assert(@abs(value) <= 1)` on every sample! (By contrast, windowed-sinc BLEPs carry negative lobes that cause Gibbs ringing past $\pm 1$.)
+2. **Fourth-order nulls right where aliasing hurts most:** Because the cubic B-spline $\beta$ is simply four 1-sample boxcars convolved together, the Convolution Theorem tells us its frequency response immediately—it is the boxcar's $\operatorname{sinc}$ response raised to the **fourth power**:
+
+$$
+H(f) = \operatorname{sinc}^4\!\left(\frac{f}{f_s}\right), \qquad \operatorname{sinc}(u) = \frac{\sin(\pi u)}{\pi u}
+$$
+
+Look at what $\operatorname{sinc}^4(f / f_s)$ does across the spectrum at $48\text{ kHz}$:
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th class="osc-num">Original partial $f$</th>
+        <th class="osc-num">Heard at ($f_s = 48\text{ kHz}$)</th>
+        <th class="osc-num">Gain $\operatorname{sinc}^4(f / f_s)$</th>
+        <th>Audible effect</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td class="osc-num">1.0 kHz</td><td class="osc-num">1.0 kHz</td><td class="osc-num">&minus;0.0 dB</td><td>In band &mdash; untouched</td></tr>
+      <tr><td class="osc-num">5.0 kHz</td><td class="osc-num">5.0 kHz</td><td class="osc-num">&minus;0.6 dB</td><td>In band &mdash; virtually flat</td></tr>
+      <tr><td class="osc-num">10.0 kHz</td><td class="osc-num">10.0 kHz</td><td class="osc-num">&minus;2.5 dB</td><td>In band &mdash; gentle top-end roll-off</td></tr>
+      <tr><td class="osc-num">20.0 kHz</td><td class="osc-num">20.0 kHz</td><td class="osc-num">&minus;10.6 dB</td><td>In band &mdash; edge of human hearing</td></tr>
+      <tr><td class="osc-num">28.0 kHz</td><td class="osc-num">20.0 kHz (alias)</td><td class="osc-num">&minus;21.8 dB</td><td>Folds into barely audible upper air</td></tr>
+      <tr><td class="osc-num">38.0 kHz</td><td class="osc-num">10.0 kHz (alias)</td><td class="osc-num">&minus;45.4 dB</td><td>Heavily attenuated alias</td></tr>
+      <tr><td class="osc-num">43.0 kHz</td><td class="osc-num">5.0 kHz (alias)</td><td class="osc-num">&minus;68.4 dB</td><td>Deep below audible threshold</td></tr>
+      <tr><td class="osc-num">47.0 kHz</td><td class="osc-num">1.0 kHz (alias)</td><td class="osc-num"><strong>&minus;132.4 dB</strong></td><td>Annihilated by 4th-order null at $f_s$</td></tr>
+    </tbody>
+  </table>
+</div>
+
+That fourth-order zero at $f_s$ (and every multiple $m \cdot f_s$) is pure magic: the partials that would fold straight down into the sensitive midrange ($0.5$–$5\text{ kHz}$) are crushed by $70$ to $130+\text{ dB}$! The trade-off is completely transparent: genuine harmonics near the very top of hearing soften slightly ($-2.5\text{ dB}$ at $10\text{ kHz}$, $-10.6\text{ dB}$ at $20\text{ kHz}$), giving the oscillator a subtly warm top end in exchange for zero ringing, zero tables, and blazing speed. Across its automated test suite, the kernel holds worst-case aliases below **$-40\text{ dBc}$** up to $1.3\text{ kHz}$ for saw/square/10%-pulse (**$-60\text{ dBc}$** for triangle) and below **$-25\text{ dBc}$** all the way to $20\text{ kHz}$.
+
+</section>
+
+<section id="derivation">
+
+## <span class="sec-num">06 · Derivation</span>From a 1-Sample Box to Quartic &amp; Quintic Polynomials
+
+Where do fractions like $\frac{7}{30}$, $\frac{3}{4}x^4$, and $\frac{(2-a)^5}{120}$ actually come from? They are not black-box curve fits—every single coefficient falls out of **one unit boxcar** and **repeated integration** (taking running areas), worked out once on paper so the oscillator only evaluates simple polynomials at runtime.
+
+### 1. Why a sliding average *is* an integral
+
+Slice a 1-sample-wide window $[t - \tfrac{1}{2},\, t + \tfrac{1}{2}]$ into tiny strips of width $d\tau$. Because the window has width $1$, the **average height** of a curve $f$ inside the window is literally identical to the **area** under $f$ inside that window:
+
+$$
+(f * \text{box})(t) = \int_{t - \frac{1}{2}}^{t + \frac{1}{2}} f(\tau)\,d\tau
+$$
+
+Every time we apply that 1-sample sliding average, two things happen:
+- The support grows by $1$ sample (box width $1$ &rarr; triangle width $2$ &rarr; quadratic width $3$ &rarr; cubic B-spline bell width $4$).
+- Because $\int \tau^n\,d\tau = \frac{\tau^{n+1}}{n+1}$, the polynomial degree increases by $1$ at every stage—and whenever a window edge sweeps across a corner ("knot") of the input curve, the output transitions cleanly to a new polynomial piece.
+
+### 2. The shift-and-subtract shortcut: $(1 - s)^4$
+
+Integrating piece-by-piece works, but there is a far cleaner derivation that exposes the whole structure in one line. Think about how you compute a 3-day rolling rainfall sum from a cumulative rainfall total: take today's running total and subtract the running total from 3 days ago.
+
+A 1-sample sliding average does the exact same thing in continuous time: **take the running integral, then subtract a copy of it shifted by 1 sample.** Since our cubic B-spline $\beta$ is four 1-sample boxcars convolved together (equivalently, four rounds of "integrate, then shift-and-subtract" applied to a single unit impulse $\delta$), and linear operators commute, we can do **all four integrations first**:
+
+$$
+\delta(t) \;\longrightarrow\; u(t) \;\longrightarrow\; \langle t \rangle \;\longrightarrow\; \frac{\langle t \rangle^2}{2} \;\longrightarrow\; \frac{\langle t \rangle^3}{6}
+$$
+
+where $\langle u \rangle = \max(0, u)$ is zero for negative arguments. Now apply four rounds of subtracting a 1-sample shifted copy! Letting $s$ denote a 1-sample shift, one round is $(1 - s)$ and four rounds are Pascal's alternating binomial row $(1 - s)^4 = 1 - 4s + 6s^2 - 4s^3 + s^4$. Centering the five knots symmetrically on $0$ produces the entire cubic B-spline in **one single formula**:
+
+$$
+\beta(t) = \frac{1}{6}\Big(\,\langle t + 2 \rangle^3 - 4\langle t + 1 \rangle^3 + 6\langle t \rangle^3 - 4\langle t - 1 \rangle^3 + \langle t - 2 \rangle^3\,\Big)
+$$
+
+Moving left to right, one new cubic term switches on at each integer knot $-2, -1, 0, +1, +2$. Past $+2$, all five terms are active and cancel identically to zero! Even better, integrating once more turns every $\langle \cdot \rangle^3 / 6$ straight into $\langle \cdot \rangle^4 / 24$ for $S(x)$ (yielding $r(x) = S(x) - u(x)$), and integrating $r(x)$ one last time gives the quintic polyBLAMP $R(x)$—with the continuity constraint at $a = 1$ fixing its center peak at $C = \frac{28}{120} = \frac{7}{30}$.
+
+Explore both views below: sweep $t$ through all five integration stages, then watch the four shift-and-subtract rounds tame $\langle t \rangle^3 / 6$ down into the compact bell.
+
+<OscDerivExplorer />
+
+### 3. Scaling to real waveforms in two integer comparisons
+
+Both $r(x)$ and $R(x)$ are derived for unit discontinuities (a step of $+1$ or a slope change of $+1$/sample). Real waveforms simply multiply by their own edge magnitude:
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Waveform edge</th>
+        <th class="osc-num">Phase position</th>
+        <th class="osc-num">Discontinuity size</th>
+        <th>Correction added</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Sawtooth fall ($+1 \to -1$)</td><td class="osc-num">$\frac{1}{2}$ cycle</td><td class="osc-num">$-2$</td><td>$-2\,r(x)$</td></tr>
+      <tr><td>Square rise ($-1 \to +1$)</td><td class="osc-num">$0$</td><td class="osc-num">$+2$</td><td>$+2\,r(x)$</td></tr>
+      <tr><td>Square fall ($+1 \to -1$)</td><td class="osc-num">$w$ (pulse width)</td><td class="osc-num">$-2$</td><td>$-2\,r(x)$</td></tr>
+      <tr><td>Triangle top corner</td><td class="osc-num">$\frac{1}{4}$ cycle</td><td class="osc-num">$-8\Delta / 2^{32}$</td><td>$-\dfrac{8\Delta}{2^{32}}\,R(x)$</td></tr>
+      <tr><td>Triangle bottom corner</td><td class="osc-num">$\frac{3}{4}$ cycle</td><td class="osc-num">$+8\Delta / 2^{32}$</td><td>$+\dfrac{8\Delta}{2^{32}}\,R(x)$</td></tr>
+    </tbody>
+  </table>
+</div>
+
+Why is the triangle's corner scale $8\Delta / 2^{32}$? Its slope climbs at $+4$ units per cycle and drops at $-4$ units per cycle—a slope jump of $8$ per cycle. Dividing by the cycle length in samples ($2^{32} / \Delta$) converts that straight into per-sample slope change: $8\Delta / 2^{32}$.
+
+And look how cleanly the `u32` integer phase accelerates edge detection in Zig: because a cycle is always longer than $2$ samples and the bell reaches $\pm 2$ samples, at most the **most recent** crossing (`since`) and the **upcoming** crossing (`until`) can ever be in range. Checking both costs just **two integer comparisons**—the floating-point division and polynomial only execute on the four samples straddling each edge:
+
+```zig
+fn correction(comptime residual: Residual, phase: u32, increment: u32, edge: u32) f64 {
+    const reach: u64 = 2 * @as(u64, increment);
+    const since: u32 = phase -% edge; // exact u32 distance since last crossing
+    const until: u64 = cycle - since; // exact u32 distance until next crossing
+    const function = switch (residual) {
+        .step => residual_step,
+        .ramp => residual_ramp,
+    };
+    const inc_f: f64 = @floatFromInt(increment);
+    var result: f64 = 0;
+    if (since < reach) result += function(@as(f64, @floatFromInt(since)) / inc_f);
+    if (until < reach) result += function(-@as(f64, @floatFromInt(until)) / inc_f);
+    return result;
+}
+
+fn saw(phase: u32, increment: u32) f64 {
+    const naive = @as(f64, @floatFromInt(phase +% half_cycle)) / half_cycle - 1;
+    return naive - 2 * correction(.step, phase, increment, half_cycle);
+}
+
+fn square(phase: u32, increment: u32, width: u32) f64 {
+    const naive: f64 = if (phase < width) 1 else -1;
+    const rise = correction(.step, phase, increment, 0);
+    const fall = correction(.step, phase, increment, width);
+    return naive + 2 * rise - 2 * fall;
+}
+
+fn triangle(phase: u32, increment: u32) f64 {
+    const shifted = @as(f64, @floatFromInt(phase +% quarter_cycle)) / cycle;
+    const naive = 1 - 4 * @abs(shifted - 0.5);
+    const slope_change = 8 * @as(f64, @floatFromInt(increment)) / cycle;
+    const top = correction(.ramp, phase, increment, quarter_cycle);
+    const bottom = correction(.ramp, phase, increment, 3 * quarter_cycle);
+    return naive + slope_change * (bottom - top);
+}
+```
+
+Residuals are evaluated in `f64` and rounded to `f32` once at the end, keeping cancellation noise near the cliff well below the 24-bit `f32` mantissa floor.
+
+</section>
+
+<section id="waveforms">
+
+## <span class="sec-num">07 · Waveforms &amp; Noise</span>Phase-Aligned Morphing &amp; Stateless Hash Noise
+
+Instead of a clunky discrete waveform selector switch, the oscillator exposes a single continuous `shape` parameter running from `0.0` to `4.0`:
+
+`0` Sine &rarr; `1` Triangle &rarr; `2` Sawtooth &rarr; `3` Square / Pulse &rarr; `4` White Noise.
+
+Integer values compute a single waveform; fractional values compute both neighbors and crossfade linearly—preserving our strict $\pm 1$ ceiling automatically since any convex combination of two values in $[-1, 1]$ stays in $[-1, 1]$.
+
+### Why phase alignment matters when morphing
+
+A subtle flaw ruins many morphing oscillators: if a sawtooth jumps at `phase = 0` while a sine crosses zero rising at `phase = 0`, their fundamental components sit **$180^\circ$ out of phase**—so sweeping the dial halfway between them causes the bass fundamental to cancel out into a thin, hollow dip!
+
+We avoid that completely by phase-aligning all four periodic shapes so that **every single one crosses zero going upward at `phase = 0`**, with a strictly positive sine fundamental:
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Index &amp; Shape</th>
+        <th>Naive formula ($\theta = \text{phase} / 2^{32}$)</th>
+        <th>Band-limited at</th>
+        <th class="osc-num">Fundamental amp</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><code>0</code> Sine</td><td>$\sin(2\pi\theta)$ via 4,096-entry LUT</td><td>None needed</td><td class="osc-num">$1.000$</td></tr>
+      <tr><td><code>1</code> Triangle</td><td>$1 - 4\left|\operatorname{frac}(\theta + \tfrac{1}{4}) - \tfrac{1}{2}\right|$</td><td>Corners at $\tfrac{1}{4}, \tfrac{3}{4}$</td><td class="osc-num">$8 / \pi^2 \approx 0.811$</td></tr>
+      <tr><td><code>2</code> Sawtooth</td><td>$2\operatorname{frac}(\theta + \tfrac{1}{2}) - 1$</td><td>Step of $-2$ at $\tfrac{1}{2}$</td><td class="osc-num">$2 / \pi \approx 0.637$</td></tr>
+      <tr><td><code>3</code> Square / PWM</td><td>$+1$ for $\theta \lt w$, else $-1$ ($w \in [0.05, 0.95]$)</td><td>Steps $+2$ at $0$, $-2$ at $w$</td><td class="osc-num">$(4 / \pi)\sin(\pi w)$</td></tr>
+      <tr><td><code>4</code> Noise</td><td><code>lowbias32(frame ^ seed)</code></td><td>None (broadband)</td><td class="osc-num">&mdash;</td></tr>
+    </tbody>
+  </table>
+</div>
+
+Drag the morph slider below to watch the blended output glide smoothly from sine through triangle, saw, square, and noise while staying locked to the dashed green fundamental!
+
+<OscShapesStrip />
+
+### Stateless hash noise (`lowbias32`)
+
+Most software synths generate noise with a stateful pseudo-random generator (an LCG or xorshift) that mutates its internal state on every sample. That creates an annoying coupling: if you only advance the PRNG while `shape > 3`, switching away from noise and back changes the sequence; advancing it unconditionally wastes cycles when silent.
+
+Instead, shape `4` is **completely stateless**: it hashes the oscillator's existing 32-bit sample counter (`frame`) XORed with a mixed per-voice `seed` through Chris Wellons's `lowbias32` integer bijection, then scales the top 24 bits into $[-1, 1)$:
+
+```zig
+fn hash(value: u32) u32 {
+    var x = value;
+    x ^= x >> 16;
+    x *%= 0x7feb352d;
+    x ^= x >> 15;
+    x *%= 0x846ca68b;
+    x ^= x >> 16;
+    return x;
+}
+
+fn noise(frame: u32, seed: u32) f32 {
+    const bits = hash(frame ^ seed) >> 8;
+    return @as(f32, @floatFromInt(bits)) * (1.0 / @as(f32, 1 << 23)) - 1;
+}
+```
+
+Four clean properties fall out immediately:
+- **Zero extra state:** `frame` is already incremented on every sample. Frame 1,000 produces the exact same noise sample whether the shape dial started on noise or swept there at frame 999.
+- **Exact `f32` quantization:** 24 uniform bits scaled by $2^{-23}$ map to exact single-precision floats in $[-1, 1)$ with zero rounding bias.
+- **Decorrelated stereo/multi-voice seeds:** `init` stores `hash(seed)`, so adjacent voice seeds (`1` and `2`) produce statistically independent streams (measured correlation $\lt 0.02$).
+- **24.9-hour period:** At $48\text{ kHz}$, `frame` runs for $2^{32}$ samples—over a full day—before wrapping.
+
+</section>
+
+<section id="modulation">
+
+## <span class="sec-num">08 · Modulation &amp; Drift</span>Through-Zero Phase Modulation &amp; Organic Wander
+
+Two features separate a sterile test tone from a living modular synthesizer oscillator: **audio-rate phase modulation (FM/PM)** for bells, brass, and metallic percussion, and **slow analog drift** so stacked unison oscillators breathe and beat against one another.
+
+### 1. Non-accumulating phase modulation (`next_at`)
+
+True linear frequency modulation (adding a modulator straight into the frequency increment) has a famous musical flaw: any DC offset or numerical asymmetry in the modulator permanently pulls the carrier out of tune. That is why the classic Yamaha DX7—and modern digital modular voices—actually use **phase modulation (PM)**: advance the phase accumulator at the carrier's exact frequency, and add the modulator solely as a temporary **read offset**:
+
+```zig
+pub fn next_at(oscillator: *Oscillator, shape: f32, offset: u32) f32 {
+    const step = step_of(oscillator.increment, oscillator.offset, offset);
+    const value = oscillator.blend(shape, oscillator.phase +% offset, step);
+    oscillator.offset = offset;
+    oscillator.phase +%= oscillator.increment;
+    oscillator.frame +%= 1;
+    return value;
+}
+```
+
+Because `offset` never accumulates into `oscillator.phase`, returning the modulator to zero snaps the carrier right back to its exact unmodulated phase—**zero pitch drift at any modulation depth.** For a sine carrier at $f_c$ phase-modulated by a sine at $f_m$ with modulation index $I$ radians ($I = 2\pi \times \text{depth in cycles}$), the Jacobi–Anger expansion predicts sidebands at $f_c \pm k f_m$ with exact Bessel amplitudes:
+
+$$
+\sin\!\left(2\pi f_c t + I \sin(2\pi f_m t)\right) = \sum_{k=-\infty}^{\infty} J_k(I)\,\sin\!\left(2\pi (f_c + k f_m) t\right)
+$$
+
+Verify our oscillator's phase modulation against the theoretical Bessel functions $J_k(I)$ live below:
+
+<OscBesselExplorer />
+
+### 2. Band-limiting edges even when phase runs *backward*
+
+A sine wave needs no band limiting, so sine PM is exact at any index. But what happens when you patch an audio-rate modulator into a **sawtooth, square, or triangle**?
+
+Remember how polyBLEP and polyBLAMP locate an edge between two samples: they divide the integer phase distance `since` by the phase step `increment` to find $x$ in sample units. Under phase modulation, however, the read head is no longer moving by `increment`—its true instantaneous velocity is `increment` **plus the change in modulation offset** since the previous sample:
+
+```zig
+fn step_of(increment: u32, offset_last: u32, offset: u32) u32 {
+    const forward: u32 = increment +% (offset -% offset_last);
+    const distance: u32 = if (forward < half_cycle) forward else 0 -% forward;
+    return std.math.clamp(distance, 1, half_cycle - 1);
+}
+```
+
+Look closely at the second line (`if (forward < half_cycle) forward else 0 -% forward`). When modulation is deep enough, `offset -% offset_last` can overwhelm `increment`, driving the read phase **backward through zero** across an edge! Remarkably, taking the unsigned **magnitude** `distance` handles backward crossings *automatically*:
+- Crossing a cliff backward reverses both the **sign of the jump** and the **direction of time**—and because $r(x)$ is **odd**, flipping both signs cancels out!
+- Crossing a triangle corner backward reverses time without flipping the curvature—and because $R(x)$ is **even**, the exact same positive formula applies!
+
+Clamping `distance` to $[1,\, 2^{31} - 1]$ keeps every edge assertion intact and guarantees our $\pm 1$ output ceiling holds even under wild modulation. Better yet, when `offset` stays `0`, `step == increment` and `next_at` produces the **exact same bits** as unmodulated `next`.
+
+### 3. Organic analog drift (`drift.zig`)
+
+Stack two identical digital oscillators at $440\text{ Hz}$ and you don't get a lush analog unison—you just get one oscillator, $6\text{ dB}$ louder. Real analog VCOs wander slowly by a few cents as temperature and power rails breathe, creating rich, shifting phase cancellation and slow beating.
+
+Our drift module synthesizes that organic wander deterministically using three lightweight parts:
+1. **SplitMix64 targets:** Seeded per voice module, drawing a fresh uniform target in $[-1, 1)$ from the top 24 bits every **3 seconds**.
+2. **Smoothstep cubic glide:** Transitions from `from` to `to` via $g(s) = s^2(3 - 2s)$, which has zero velocity at both endpoints so pitch never develops abrupt kinks—and uses pure arithmetic for bit-exact native/WASM parity.
+3. **Zero-start &amp; 750 Hz control rate:** Every fresh or reset voice begins at `0.0` so newly triggered notes always attack cleanly in tune. The curve evaluates once every 64 frames at 48 kHz ($750\text{ Hz}$, scaling its frame divider cleanly at 96 and 192 kHz so a 3-second segment always lasts 3 real seconds), scaling pitch by up to $\pm \frac{1}{24}$ octave ($\pm 50$ cents).
+
+<OscDriftExplorer />
+
+</section>
+
+<section id="engineering">
+
+## <span class="sec-num">09 · Engineering &amp; Verification</span>Inside the 112-Byte Module &amp; Live Test Suite
+
+Around the pure 24-byte `Oscillator` kernel, Thrum's stereo `osc` module (`modules/oscillator.zig`) wraps two lanes (left and right), a shared 32-byte `Drift` curve, and parameter caches—fitting the entire stereo voice inside **112 bytes** with zero heap allocations. Six pragmatic audio-engine details keep its per-sample loop razor-fast:
+
+- **NaN-initialized tuning cache:** Computing `increment_at` takes a table lookup and multiply. Each lane caches `(hz_for, octaves_for)` initialized to `NaN` (which equals nothing, forcing initialization on frame 0) and skips re-tuning whenever inputs haven't moved.
+- **Compile-time branch elimination:** The block renderer specializes on `(comptime modulated: bool, comptime drifted: bool)`, emitting four tight inner loops with zero branches checking whether drift or PM is active.
+- **Unpatched cables recognized by pointer:** Unconnected modulation cables point to a single static buffer of zeros; checking whether a block needs phase modulation takes one fast pass, and switching back to the unmodulated path is seamless because `next_at(shape, 0)` is bit-identical to `next(shape)`.
+- **Register-resident block state:** Before entering the sample loop, the module copies its two 24-byte kernels onto the stack and writes them back once at block end, eliminating pointer-aliasing reloads on every output sample.
+- **Closed-form drift fast-forward:** Even when `drift == 0`, the drift clock keeps advancing as a shared time base—jumping an entire audio block in a few integer divisions so turning drift up later lands on the exact deterministic trajectory.
+- **Glitch-free sample-rate switching:** Because phase is stored in full-cycle fractions (`u32`), changing sample rate between 48, 96, and 192 kHz copies `phase` verbatim and simply invalidates the increment cache back to `NaN`.
+
+### Live browser verification suite
+
+Everything claimed on this page can be checked right here. Below, the bit-exact JavaScript port re-runs all **11 core invariants** from the Zig kernel's automated test suite directly in your browser—including the full 172.8-million-sample one-hour phase test, 48 aliasing sweeps, exact $\operatorname{sinc}^4$ harmonic amplitude checks, and Bessel $J_0$–$J_4$ sideband verification.
+
+<OscChecks />
+
+</section>

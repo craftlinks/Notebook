@@ -1,0 +1,206 @@
+---
+/**
+ * Clean house-styled signal-flow diagram showing one audio sample passing
+ * through the 24-byte integer oscillator kernel and its modulation wrapper.
+ */
+---
+
+<figure class="osc-card" id="osc-signal-diagram">
+  <div class="osc-head">
+    <div>
+      <div class="osc-eyebrow">Architecture</div>
+      <div class="osc-title">One Audio Sample Through the Oscillator</div>
+    </div>
+  </div>
+
+  <div class="sig-wrap">
+    <svg
+      class="sig-svg"
+      viewBox="0 0 980 250"
+      role="img"
+      aria-label="Frequency, pitch, and drift produce a 32-bit phase increment. The increment advances a wrapping u32 phase accumulator. An optional phase offset shifts the read phase without detuning the accumulator, and the effective step scales polyBLEP and polyBLAMP edge corrections before shapes are blended."
+    >
+      <defs>
+        <marker id="osc-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+          <path class="sig-head" d="M0,0.8 L7,4 L0,7.2 Z" />
+        </marker>
+      </defs>
+
+      <!-- Pitch inputs -->
+      <rect class="sig-box" x="10" y="22" width="128" height="36" rx="5" />
+      <text x="74" y="38" text-anchor="middle" class="sig-txt">frequency</text>
+      <text x="74" y="51" text-anchor="middle" class="sig-sub">20 Hz – 20 kHz</text>
+
+      <rect class="sig-box" x="10" y="68" width="128" height="36" rx="5" />
+      <text x="74" y="84" text-anchor="middle" class="sig-txt">pitch</text>
+      <text x="74" y="97" text-anchor="middle" class="sig-sub">±10 octaves (V/oct)</text>
+
+      <rect class="sig-box" x="10" y="114" width="128" height="36" rx="5" />
+      <text x="74" y="130" text-anchor="middle" class="sig-txt">drift &times; curve</text>
+      <text x="74" y="143" text-anchor="middle" class="sig-sub">±50 cents smoothstep</text>
+
+      <path class="sig-wire" d="M138,40 H174" marker-end="url(#osc-arrow)" />
+      <path class="sig-wire" d="M138,86 H174" marker-end="url(#osc-arrow)" />
+      <path class="sig-wire" d="M138,132 H174" marker-end="url(#osc-arrow)" />
+
+      <!-- increment_at -->
+      <rect class="sig-box" x="176" y="22" width="152" height="128" rx="6" />
+      <text x="252" y="66" text-anchor="middle" class="sig-txt">increment_at()</text>
+      <text x="252" y="86" text-anchor="middle" class="sig-sub">hz &middot; 2^octaves (LUT)</text>
+      <text x="252" y="102" text-anchor="middle" class="sig-sub">clamp [20 Hz, 20 kHz]</text>
+      <text x="252" y="118" text-anchor="middle" class="sig-sub">&times; 2&#xB3;&#xB2; / rate &rarr; u32</text>
+
+      <path class="sig-wire" d="M328,86 H364" marker-end="url(#osc-arrow)" />
+      <text x="346" y="77" text-anchor="middle" class="sig-lab">&Delta;</text>
+
+      <!-- Phase accumulator (highlighted) -->
+      <rect class="sig-box sig-hot" x="366" y="60" width="132" height="52" rx="6" />
+      <text x="432" y="82" text-anchor="middle" class="sig-txt sig-txt-accent">phase +%= &Delta;</text>
+      <text x="432" y="99" text-anchor="middle" class="sig-sub">u32 state (free wrap)</text>
+
+      <path class="sig-wire" d="M498,86 H532" marker-end="url(#osc-arrow)" />
+      <circle class="sig-box" cx="546" cy="86" r="13" />
+      <text x="546" y="90.5" text-anchor="middle" class="sig-txt">+</text>
+      <path class="sig-wire" d="M559,86 H608" marker-end="url(#osc-arrow)" />
+      <text x="583" y="77" text-anchor="middle" class="sig-lab">read</text>
+
+      <!-- Phase modulation path -->
+      <rect class="sig-box" x="10" y="194" width="128" height="38" rx="5" />
+      <text x="74" y="211" text-anchor="middle" class="sig-txt">phase / PM</text>
+      <text x="74" y="224" text-anchor="middle" class="sig-sub">cycles (&minus;4 to +4)</text>
+
+      <path class="sig-wire" d="M138,213 H174" marker-end="url(#osc-arrow)" />
+      <rect class="sig-box" x="176" y="194" width="152" height="38" rx="5" />
+      <text x="252" y="211" text-anchor="middle" class="sig-txt">offset_of()</text>
+      <text x="252" y="224" text-anchor="middle" class="sig-sub">wrap &amp; round to u32</text>
+
+      <path class="sig-wire" d="M328,213 H364" marker-end="url(#osc-arrow)" />
+      <circle class="sig-head" cx="346" cy="213" r="2.8" />
+      <path class="sig-wire" d="M346,213 V148 H546 V101" marker-end="url(#osc-arrow)" />
+      <text x="446" y="141" text-anchor="middle" class="sig-lab">offset (non-accumulating)</text>
+
+      <rect class="sig-box" x="366" y="194" width="132" height="38" rx="5" />
+      <text x="432" y="211" text-anchor="middle" class="sig-txt">step_of()</text>
+      <text x="432" y="224" text-anchor="middle" class="sig-sub">|&Delta; + &delta;offset|</text>
+
+      <path class="sig-wire" d="M498,213 H576 V148 H608" marker-end="url(#osc-arrow)" />
+      <text x="537" y="205" text-anchor="middle" class="sig-lab">step</text>
+
+      <!-- Waveforms -->
+      <rect class="sig-box" x="610" y="12" width="234" height="172" rx="6" />
+      <text x="622" y="32" class="sig-sub">wave(shape, read, step)</text>
+      <line x1="610" y1="41" x2="844" y2="41" class="sig-div" />
+
+      <text x="622" y="63" class="sig-txt">0 &middot; sine</text>
+      <text x="832" y="63" text-anchor="end" class="sig-sub">4096-entry LUT</text>
+
+      <text x="622" y="89" class="sig-txt">1 &middot; triangle</text>
+      <text x="832" y="89" text-anchor="end" class="sig-sub">polyBLAMP at &frac14;, &frac34;</text>
+
+      <text x="622" y="115" class="sig-txt">2 &middot; saw</text>
+      <text x="832" y="115" text-anchor="end" class="sig-sub">polyBLEP at &frac12;</text>
+
+      <text x="622" y="141" class="sig-txt">3 &middot; square</text>
+      <text x="832" y="141" text-anchor="end" class="sig-sub">polyBLEP at 0, width</text>
+
+      <text x="622" y="167" class="sig-txt">4 &middot; noise</text>
+      <text x="832" y="167" text-anchor="end" class="sig-sub">lowbias32(frame ^ seed)</text>
+
+      <path class="sig-wire" d="M844,86 H872" marker-end="url(#osc-arrow)" />
+
+      <!-- Blend -->
+      <rect class="sig-box sig-em" x="874" y="60" width="66" height="52" rx="6" />
+      <text x="907" y="82" text-anchor="middle" class="sig-txt sig-txt-em">blend</text>
+      <text x="907" y="98" text-anchor="middle" class="sig-sub">by shape</text>
+
+      <path class="sig-wire" d="M940,86 H970" marker-end="url(#osc-arrow)" />
+      <text x="955" y="76" text-anchor="middle" class="sig-lab">out</text>
+      <text x="955" y="102" text-anchor="middle" class="sig-sub">&plusmn;1</text>
+    </svg>
+  </div>
+
+  <p class="osc-cap">
+    <strong>Why phase modulation never detunes the oscillator:</strong> the single persistent state is the wrapping
+    <code>u32</code> phase accumulator (outlined in blue). Phase modulation offsets only the <em>read</em> point and
+    never writes back to the accumulator, while <code>step_of()</code> passes the true instantaneous read velocity to
+    the polyBLEP/polyBLAMP edge correctors.
+  </p>
+</figure>
+
+<style>
+  .sig-wrap {
+    overflow-x: auto;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.7rem 0.65rem;
+  }
+
+  .sig-svg {
+    display: block;
+    min-width: 640px;
+    width: 100%;
+    height: auto;
+  }
+
+  .sig-box {
+    fill: var(--surface);
+    stroke: var(--border-strong);
+    stroke-width: 1.1;
+  }
+
+  .sig-hot {
+    fill: var(--accent-soft);
+    stroke: var(--accent);
+    stroke-width: 1.6;
+  }
+
+  .sig-em {
+    fill: var(--emerald-soft);
+    stroke: var(--emerald);
+    stroke-width: 1.4;
+  }
+
+  .sig-wire {
+    fill: none;
+    stroke: var(--ink-muted);
+    stroke-width: 1.3;
+  }
+
+  .sig-div {
+    stroke: var(--border);
+    stroke-width: 1;
+  }
+
+  .sig-head {
+    fill: var(--ink-muted);
+  }
+
+  .sig-txt {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    fill: var(--ink-strong);
+  }
+
+  .sig-txt-accent {
+    fill: var(--accent);
+  }
+
+  .sig-txt-em {
+    fill: var(--emerald);
+  }
+
+  .sig-sub {
+    font-family: var(--mono);
+    font-size: 10px;
+    fill: var(--ink-muted);
+  }
+
+  .sig-lab {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    fill: var(--ink);
+  }
+</style>

@@ -1,0 +1,148 @@
+---
+/**
+ * Simulates 172,800,000 samples (one full hour at 48 kHz) comparing a naive f32
+ * phase accumulator against a wrapping u32 integer phase accumulator.
+ */
+---
+
+<figure class="osc-card" id="osc-phase-drift">
+  <div class="osc-head">
+    <div>
+      <div class="osc-eyebrow">Interactive Simulation</div>
+      <div class="osc-title">Phase Drift Against the Ideal Over One Hour (48 kHz)</div>
+    </div>
+  </div>
+
+  <div class="osc-controls">
+    <label class="osc-ctl">
+      <span>Test Pitch</span>
+      <output></output>
+      <select id="acc-pitch">
+        <option value="55000">55 Hz (A1)</option>
+        <option value="110000">110 Hz (A2)</option>
+        <option value="261625" selected>261.625 Hz (C4)</option>
+        <option value="440000">440 Hz (A4)</option>
+        <option value="1000000">1,000 Hz</option>
+        <option value="3520000">3,520 Hz (A7)</option>
+      </select>
+    </label>
+  </div>
+
+  <div class="osc-panel">
+    <canvas class="osc-cv" id="acc-cv" role="img" aria-label="Phase error in cycles over sixty minutes for f32 vs u32 phase accumulators"></canvas>
+  </div>
+
+  <div class="osc-legend">
+    <span><i class="osc-sw s2"></i><code>f32</code> accumulator (<code>phase += f / 48000</code>)</span>
+    <span><i class="osc-sw s1"></i><code>u32</code> phase (<code>&Delta; = &lfloor;f &middot; 2&sup3;&sup2; / 48000&rfloor;</code>)</span>
+  </div>
+
+  <dl class="osc-readout">
+    <div><dt>f32 slip after 60 min</dt><dd id="acc-f32">simulating…</dd></div>
+    <div><dt>u32 slip after 60 min</dt><dd id="acc-u32">simulating…</dd></div>
+    <div><dt>u32 constant detune</dt><dd id="acc-detune"></dd></div>
+  </dl>
+
+  <p class="osc-cap">
+    Each selection executes all <strong>172,800,000</strong> sample additions in browser chunks and unwraps whole-cycle
+    slips. Every pitch above is exactly representable in <code>f32</code>, isolating pure accumulation rounding error.
+    Hover the plot to read slip at any minute mark.
+  </p>
+</figure>
+
+<script is:inline>
+  (function () {
+    const P = window.OscPlot;
+    if (!P) return;
+    const { T, RATE, f32, C, MINUS, signed, fit, axes, clipPlot, polyline, niceStep, hover, registerFigure } = P;
+    const $ = (id) => document.getElementById(id);
+
+    const acc = { token: 0, seconds: 0, floatError: new Float64Array(3601), intError: new Float64Array(3601), axes: null };
+
+    function accRun() {
+      const token = ++acc.token;
+      const milli = Number($('acc-pitch').value);
+      const hz = milli / 1000;
+      const step = f32(hz / RATE);
+      const increment = T.incrementOf(hz, 0);
+      const slope = ((increment - (hz * T.CYCLE) / RATE) * RATE) / T.CYCLE;
+      acc.seconds = 0;
+      acc.floatError.fill(0);
+      acc.intError.fill(0);
+      $('acc-f32').textContent = 'simulating…';
+      $('acc-u32').textContent = 'simulating…';
+      $('acc-detune').textContent = (slope * 1e6).toFixed(2).replace('-', MINUS) + ' µHz';
+      let phase = 0;
+      let unwrapped = 0;
+
+      function chunk() {
+        if (token !== acc.token) return;
+        const until = Math.min(3600, acc.seconds + 120);
+        for (let second = acc.seconds + 1; second <= until; second++) {
+          for (let i = 0; i < RATE; i++) {
+            phase = f32(phase + step);
+            if (phase >= 1) phase = f32(phase - 1);
+          }
+          const ideal = ((second * milli) % 1000) / 1000;
+          let change = phase - ideal - unwrapped;
+          change -= Math.round(change);
+          unwrapped += change;
+          acc.floatError[second] = unwrapped;
+          acc.intError[second] = slope * second;
+        }
+        acc.seconds = until;
+        accDraw();
+        if (until < 3600) {
+          requestAnimationFrame(chunk);
+        } else {
+          const f = acc.floatError[3600];
+          const u = acc.intError[3600];
+          $('acc-f32').textContent = signed(f, 4) + ' cyc (' + signed(f * 360, 1) + '°)';
+          $('acc-u32').textContent = signed(u, 4) + ' cyc (' + signed(u * 360, 1) + '°)';
+        }
+      }
+      requestAnimationFrame(chunk);
+    }
+
+    function accDraw() {
+      const g = fit($('acc-cv'));
+      let peak = 0.02;
+      for (let s = 0; s <= acc.seconds; s++) {
+        peak = Math.max(peak, Math.abs(acc.floatError[s]), Math.abs(acc.intError[s]));
+      }
+      const stepY = niceStep(2 * peak, 4);
+      const top = Math.ceil(peak / stepY) * stepY;
+      const digits = stepY < 0.01 ? 3 : stepY < 0.1 ? 2 : stepY < 1 ? 1 : 0;
+      const yt = [];
+      for (let v = -top; v <= top + 1e-9; v += stepY) {
+        yt.push([v, signed(Math.abs(v) < 1e-9 ? 0 : v, digits)]);
+      }
+      const a = axes(g, {
+        x0: 0, x1: 60, y0: -top * 1.08, y1: top * 1.08, left: 56,
+        xt: [0, 10, 20, 30, 40, 50, 60].map((m) => [m, String(m)]),
+        yt, xl: 'minutes', yl: 'phase slip (cycles)',
+      });
+      acc.axes = a;
+      clipPlot(g.ctx, a);
+      const count = acc.seconds + 1;
+      polyline(g.ctx, count, (s) => a.fx(s / 60), (s) => a.fy(acc.intError[s]), C.s1, 2.2);
+      polyline(g.ctx, count, (s) => a.fx(s / 60), (s) => a.fy(acc.floatError[s]), C.s2, 2.2);
+      g.ctx.restore();
+    }
+
+    $('acc-pitch').addEventListener('change', accRun);
+    hover($('acc-cv'), (px) => {
+      const a = acc.axes;
+      if (!a || px < a.L || px > a.right) return null;
+      const second = Math.min(acc.seconds, Math.max(0, Math.round(a.ix(px) * 60)));
+      return (
+        (second / 60).toFixed(1) + ' min<br>' +
+        'f32: <b>' + signed(acc.floatError[second], 4) + '</b> cycles<br>' +
+        'u32: <b>' + signed(acc.intError[second], 4) + '</b> cycles'
+      );
+    });
+
+    registerFigure(accDraw);
+    setTimeout(accRun, 250);
+  })();
+</script>

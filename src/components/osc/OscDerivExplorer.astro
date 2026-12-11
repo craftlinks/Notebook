@@ -1,0 +1,222 @@
+---
+/**
+ * Interactive derivation workbench:
+ * 1) Areas turning into curves across all 5 integration stages (Box -> Tri -> Quad -> Bell -> S -> R).
+ * 2) The 4-round shift-and-subtract cascade showing how (1 - s)^4 tames t^3/6 into the cubic B-spline bell.
+ */
+---
+
+<figure class="osc-card" id="osc-deriv-explorer">
+  <div class="osc-head">
+    <div>
+      <div class="osc-eyebrow">Interactive Calculus Lab</div>
+      <div class="osc-title">How Areas Turn Into Polynomial Curves</div>
+    </div>
+  </div>
+
+  <div class="osc-controls">
+    <label class="osc-ctl">
+      <span>Integration stage</span>
+      <output></output>
+      <select id="dw-stage">
+        <option value="0">1. Box &rarr; Triangle (sliding 1-sample avg)</option>
+        <option value="1">2. Triangle &rarr; Quadratic (sliding 1-sample avg)</option>
+        <option value="2">3. Quadratic &rarr; Cubic B-spline &beta; (sliding avg)</option>
+        <option value="3">4. Bell &beta; &rarr; Smoothed step S(x) (running area)</option>
+        <option value="4">5. PolyBLEP r(x) &rarr; PolyBLAMP R(x) (running area)</option>
+      </select>
+    </label>
+    <label class="osc-ctl">
+      <span>Evaluation point t</span>
+      <output id="dw-t-o"></output>
+      <input type="range" id="dw-t" min="-2.5" max="2.5" step="0.05" value="0.3" />
+    </label>
+  </div>
+
+  <div class="osc-panel" style="margin-bottom: 0.75rem;">
+    <p class="osc-panel-label"><b>Input curve &amp; shaded region</b><span>signed area = <b id="dw-area"></b></span></p>
+    <canvas class="osc-cv short" id="dw-top" role="img" aria-label="Input curve with integrated area shaded"></canvas>
+  </div>
+
+  <div class="osc-panel">
+    <p class="osc-panel-label"><b>Output curve: that exact area plotted at t</b></p>
+    <canvas class="osc-cv short" id="dw-bot" role="img" aria-label="Output integrated curve with current evaluation point marked"></canvas>
+  </div>
+
+  <div class="osc-legend">
+    <span><i class="osc-sw s1"></i>Positive area added</span>
+    <span><i class="osc-sw s2"></i>Negative area subtracted</span>
+    <span><i class="osc-sw dot"></i>Piecewise knot / corner</span>
+  </div>
+
+  <p class="osc-cap">
+    Sweep <code>t</code> across the dashed limits: every time a window edge crosses a gray corner dot on the upper
+    curve, the lower curve smoothly switches to a new polynomial piece—which is why the B-spline and residuals are
+    piecewise polynomials joined seamlessly at integer and half-integer knots.
+  </p>
+</figure>
+
+<figure class="osc-card" id="osc-shift-cascade">
+  <div class="osc-head">
+    <div>
+      <div class="osc-eyebrow">The Shortcut Visualized</div>
+      <div class="osc-title">Four Rounds of Shift-and-Subtract: (1 &minus; <i>s</i>)<sup>4</sup> on &langle;<i>t</i>&rangle;<sup>3</sup> / 6</div>
+    </div>
+  </div>
+
+  <div id="dr-rows"></div>
+
+  <p class="osc-cap">
+    Each row takes the result of the row above, places two copies one sample apart (solid blue vs. dashed), and
+    subtracts them. Every round knocks one polynomial degree off the right-hand tail—from <code>t&sup3;</code> to
+    <code>t&sup2;</code>, to <code>t</code>, to a flat <code>1</code>, and finally to <code>0</code>—leaving the
+    compact cubic B-spline bell on <code>[&minus;2, 2]</code>.
+  </p>
+</figure>
+
+<script is:inline>
+  (function () {
+    const P = window.OscPlot;
+    if (!P) return;
+    const { T, C, MINUS, signed, fit, axes, clipPlot, polyline, dot, registerFigure } = P;
+    const $ = (id) => document.getElementById(id);
+
+    const bellStages = [
+      (u) => (u < 0.5 ? 1 : 0),
+      (u) => (u < 1 ? 1 - u : 0),
+      (u) => (u < 0.5 ? 0.75 - u * u : u < 1.5 ? ((1.5 - u) * (1.5 - u)) / 2 : 0),
+      (u) => (u < 1 ? 2 / 3 - u * u + (u * u * u) / 2 : u < 2 ? Math.pow(2 - u, 3) / 6 : 0),
+    ];
+    const bellAt = (t) => bellStages[3](Math.abs(t));
+    const smoothStep = (x) => (x <= -2 ? 0 : x >= 2 ? 1 : (x >= 0 ? 1 : 0) + T.residualStep(x));
+    const stepResidual = (x) => (Math.abs(x) < 2 ? T.residualStep(x) : 0);
+    const rampResidual = (x) => (Math.abs(x) < 2 ? T.residualRamp(x) : 0);
+
+    const derivStages = [
+      { into: (t) => bellStages[0](Math.abs(t)), out: (t) => bellStages[1](Math.abs(t)), window: true, corners: [-0.5, 0.5], yIn: [-0.1, 1.15], yOut: [-0.1, 1.15] },
+      { into: (t) => bellStages[1](Math.abs(t)), out: (t) => bellStages[2](Math.abs(t)), window: true, corners: [-1, 0, 1], yIn: [-0.1, 1.15], yOut: [-0.1, 1.15] },
+      { into: (t) => bellStages[2](Math.abs(t)), out: bellAt, window: true, corners: [-1.5, -0.5, 0.5, 1.5], yIn: [-0.1, 1.15], yOut: [-0.1, 1.15] },
+      { into: bellAt, out: smoothStep, window: false, corners: [-2, -1, 0, 1, 2], yIn: [-0.1, 1.15], yOut: [-0.1, 1.15] },
+      { into: stepResidual, out: rampResidual, window: false, corners: [-2, -1, 0, 1, 2], yIn: [-0.6, 0.6], yOut: [-0.03, 0.27] },
+    ];
+
+    function derivTicks(y0, y1) {
+      return y1 < 0.5 ? [[0, '0'], [0.1, '0.1'], [0.2, '0.2']] : y0 < -0.3 ? [[-0.5, MINUS + '0.5'], [0, '0'], [0.5, '0.5']] : [[0, '0'], [0.5, '0.5'], [1, '1']];
+    }
+
+    function derivDraw() {
+      const s = derivStages[Number($('dw-stage').value)];
+      const at = Number($('dw-t').value);
+      const low = s.window ? at - 0.5 : -2.5;
+      const high = s.window ? at + 0.5 : at;
+      $('dw-t-o').textContent = signed(at, 2);
+      $('dw-area').textContent = signed(s.out(at), 3);
+      const xt = [-3, -2, -1, 0, 1, 2, 3].map((v) => [v, signed(v, 0)]);
+      const points = 721;
+      const tAt = (i) => -3 + (6 * i) / (points - 1);
+
+      const curve = (ctx, a, f, color, width) => {
+        ctx.beginPath();
+        for (let i = 0; i < points; i++) {
+          const t = tAt(i);
+          const y = a.fy(f(t));
+          if (i === 0 || (tAt(i - 1) < 0 && t >= 0 && Math.abs(f(t) - f(tAt(i - 1))) > 0.2)) ctx.moveTo(a.fx(t), y);
+          else ctx.lineTo(a.fx(t), y);
+        }
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+      };
+
+      let g = fit($('dw-top'));
+      let a = axes(g, { x0: -3, x1: 3, y0: s.yIn[0], y1: s.yIn[1], xt, yt: derivTicks(...s.yIn) });
+      let ctx = g.ctx;
+      clipPlot(ctx, a);
+      for (const [color, above] of [[C.s1, true], [C.s2, false]]) {
+        ctx.save();
+        ctx.beginPath();
+        if (above) ctx.rect(a.L, 0, a.pw, a.fy(0));
+        else ctx.rect(a.L, a.fy(0), a.pw, g.h);
+        ctx.clip();
+        ctx.beginPath();
+        ctx.moveTo(a.fx(low), a.fy(0));
+        for (let i = 0; i <= 300; i++) {
+          const t = low + ((high - low) * i) / 300;
+          ctx.lineTo(a.fx(t), a.fy(s.into(t)));
+        }
+        ctx.lineTo(a.fx(high), a.fy(0));
+        ctx.closePath();
+        ctx.globalAlpha = 0.3;
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.restore();
+      }
+      curve(ctx, a, s.into, C.inkStrong, 2);
+      ctx.setLineDash([4, 3]);
+      for (const edge of s.window ? [low, high] : [high]) polyline(ctx, 2, () => a.fx(edge), (i) => (i ? a.Tp : a.bottom), C.inkMuted, 1.25);
+      ctx.setLineDash([]);
+      for (const corner of s.corners) dot(ctx, a.fx(corner), a.fy(s.into(corner + (corner < 0 ? -1e-9 : 1e-9))), 3.5, C.inkMuted, C.surface);
+      ctx.restore();
+
+      g = fit($('dw-bot'));
+      a = axes(g, { x0: -3, x1: 3, y0: s.yOut[0], y1: s.yOut[1], xt, yt: derivTicks(...s.yOut), xl: 't (samples)' });
+      ctx = g.ctx;
+      clipPlot(ctx, a);
+      curve(ctx, a, s.out, C.s3, 2.2);
+      polyline(ctx, 2, () => a.fx(at), (i) => a.fy(i ? s.out(at) : 0), C.s1, 1.5);
+      dot(ctx, a.fx(at), a.fy(s.out(at)), 5, C.s1, C.surface);
+      ctx.restore();
+    }
+
+    const roundsF = [(t) => (t > 0 ? (t * t * t) / 6 : 0)];
+    for (let n = 1; n <= 4; n++) {
+      const prev = roundsF[n - 1];
+      roundsF.push((t) => prev(t + 0.5) - prev(t - 0.5));
+    }
+    const roundsTop = [3, 3, 2, 1.2];
+    const roundsRight = ['tail ~ t² / 2', 'tail ~ t', 'levels off at 1', 'compact cubic B-spline bell'];
+
+    $('dr-rows').innerHTML = [1, 2, 3, 4]
+      .map(
+        (n) =>
+          '<div class="osc-panels" style="margin-bottom: 0.65rem;">' +
+          '<div class="osc-panel"><p class="osc-panel-label"><b>Round ' + n + ': shifted copies</b><span>1 sample apart</span></p><canvas class="osc-cv mini" id="dr-l' + n + '" role="img" aria-label="Two copies one sample apart"></canvas></div>' +
+          '<div class="osc-panel"><p class="osc-panel-label"><b>Solid minus dashed</b><span>' + roundsRight[n - 1] + '</span></p><canvas class="osc-cv mini" id="dr-r' + n + '" role="img" aria-label="Difference of shifted copies"></canvas></div>' +
+          '</div>'
+      )
+      .join('');
+
+    function roundsDraw() {
+      for (let n = 1; n <= 4; n++) {
+        const frame = {
+          x0: -3, x1: 3, y0: -0.08 * roundsTop[n - 1], y1: roundsTop[n - 1],
+          xt: [-2, -1, 0, 1, 2].map((v) => [v, signed(v, 0)]),
+          yt: [[0, '0'], [1, '1']], left: 26, right: 10,
+        };
+        const points = 481;
+        const tAt = (i) => -3 + (6 * i) / (points - 1);
+
+        let g = fit($('dr-l' + n));
+        let a = axes(g, frame);
+        clipPlot(g.ctx, a);
+        polyline(g.ctx, points, (i) => a.fx(tAt(i)), (i) => a.fy(roundsF[n - 1](tAt(i) + 0.5)), C.s1, 2);
+        g.ctx.setLineDash([5, 4]);
+        polyline(g.ctx, points, (i) => a.fx(tAt(i)), (i) => a.fy(roundsF[n - 1](tAt(i) - 0.5)), C.inkMuted, 1.5);
+        g.ctx.setLineDash([]);
+        g.ctx.restore();
+
+        g = fit($('dr-r' + n));
+        a = axes(g, frame);
+        clipPlot(g.ctx, a);
+        polyline(g.ctx, points, (i) => a.fx(tAt(i)), (i) => a.fy(roundsF[n](tAt(i))), n === 4 ? C.s3 : C.s1, 2.3);
+        g.ctx.restore();
+      }
+    }
+
+    ['dw-stage', 'dw-t'].forEach((id) => $(id).addEventListener('input', derivDraw));
+    registerFigure(derivDraw);
+    registerFigure(roundsDraw);
+  })();
+</script>

@@ -1,0 +1,193 @@
+---
+/**
+ * Zooms in on a single sawtooth step (polyBLEP) or triangle peak (polyBLAMP),
+ * showing the ideal waveform, exact convolved curve, naive vs. corrected samples,
+ * residual function r(x)/R(x), and a live table of the four patched samples.
+ */
+---
+
+<figure class="osc-card" id="osc-edge-inspector">
+  <div class="osc-head">
+    <div>
+      <div class="osc-eyebrow">Interactive Edge Inspector</div>
+      <div class="osc-title">One Discontinuity, Four Corrected Samples</div>
+    </div>
+  </div>
+
+  <div class="osc-controls">
+    <label class="osc-ctl">
+      <span>Discontinuity type</span>
+      <output></output>
+      <select id="p-mode">
+        <option value="saw">Step jump: sawtooth fall (polyBLEP)</option>
+        <option value="triangle">Slope corner: triangle peak (polyBLAMP)</option>
+      </select>
+    </label>
+    <label class="osc-ctl">
+      <span>Samples per cycle</span>
+      <output id="p-spc-o"></output>
+      <input type="range" id="p-spc" min="0" max="1000" step="1" value="560" />
+    </label>
+    <label class="osc-ctl">
+      <span>Sub-sample edge offset</span>
+      <output id="p-sub-o"></output>
+      <input type="range" id="p-sub" min="0" max="0.99" step="0.01" value="0.35" />
+    </label>
+  </div>
+
+  <div class="osc-panels">
+    <div class="osc-panel">
+      <p class="osc-panel-label"><b>Waveform around the edge</b><span>samples from edge</span></p>
+      <canvas class="osc-cv tall" id="p-main" role="img" aria-label="Ideal waveform, smoothed waveform, and naive vs corrected samples"></canvas>
+    </div>
+    <div class="osc-panel">
+      <p class="osc-panel-label"><b id="p-res-name">Residual r(x)</b><span>B-spline &beta; shaded behind</span></p>
+      <canvas class="osc-cv tall" id="p-res" role="img" aria-label="Residual polynomial with four evaluated sample points"></canvas>
+    </div>
+  </div>
+
+  <div class="osc-legend">
+    <span><i class="osc-sw"></i>Ideal discontinuous wave</span>
+    <span><i class="osc-sw s3"></i>Ideal &lowast; &beta; (exact target)</span>
+    <span><i class="osc-sw ring"></i>Naive sample</span>
+    <span><i class="osc-sw s1 dot"></i>Corrected sample</span>
+  </div>
+
+  <div class="table-wrap" style="margin: 1rem 0 0;">
+    <table>
+      <thead>
+        <tr>
+          <th>Sample</th>
+          <th class="osc-num">x (samples from edge)</th>
+          <th class="osc-num" id="p-th-r">r(x)</th>
+          <th class="osc-num">Correction added</th>
+        </tr>
+      </thead>
+      <tbody id="p-rows"></tbody>
+    </table>
+  </div>
+
+  <p class="osc-cap">
+    Notice that the blue corrected samples land <strong>exactly</strong> on the green convolved curve at every pitch and
+    sub-sample alignment—even squeezed down to 2.4 samples per cycle (20&nbsp;kHz at 48&nbsp;kHz), where neighboring
+    edges overlap!
+  </p>
+</figure>
+
+<script is:inline>
+  (function () {
+    const P = window.OscPlot;
+    if (!P) return;
+    const { T, A, RATE, C, MINUS, signed, logMap, hzText, fit, axes, clipPlot, polyline, dot, registerFigure } = P;
+    const $ = (id) => document.getElementById(id);
+
+    function blepState() {
+      const mode = $('p-mode').value;
+      const perCycle = logMap($('p-spc').value / 1000, 2.4, 64);
+      const increment = Math.round(T.CYCLE / perCycle);
+      const sub = Number($('p-sub').value);
+      const saw = mode === 'saw';
+      return {
+        mode, perCycle, increment, sub, saw,
+        edge: saw ? T.HALF_CYCLE : T.QUARTER_CYCLE,
+        residual: saw ? T.residualStep : T.residualRamp,
+        scale: saw ? -2 : -(8 * increment) / T.CYCLE,
+        smooth: saw ? (phase) => T.saw(phase, increment) : (phase) => T.triangle(phase, increment),
+        naive: saw ? (phase) => A.naiveAt(2, phase, 0) : (phase) => A.naiveAt(1, phase, 0),
+      };
+    }
+
+    function blepDraw() {
+      const s = blepState();
+      const phaseAt = (t) => (((s.edge + Math.round(t * s.increment)) % T.CYCLE) + T.CYCLE) % T.CYCLE;
+      $('p-spc-o').textContent = s.perCycle.toFixed(1) + ' (' + hzText(RATE / s.perCycle) + ')';
+      $('p-sub-o').textContent = '+' + s.sub.toFixed(2) + ' sample';
+      $('p-res-name').textContent = s.saw ? 'PolyBLEP Residual r(x)' : 'PolyBLAMP Residual R(x)';
+      $('p-th-r').textContent = s.saw ? 'r(x)' : 'R(x)';
+
+      let g = fit($('p-main'));
+      let a = axes(g, {
+        x0: -3.6, x1: 3.6, y0: -1.3, y1: 1.3,
+        xt: [-3, -2, -1, 0, 1, 2, 3].map((v) => [v, v === 0 ? 'edge' : signed(v, 0)]),
+        yt: [[-1, MINUS + '1'], [0, '0'], [1, '1']], xl: 'samples',
+      });
+      let { ctx } = g;
+      clipPlot(ctx, a);
+      const points = 720;
+      const tAt = (i) => -3.6 + (7.2 * i) / (points - 1);
+      polyline(ctx, points, (i) => a.fx(tAt(i)), (i) => a.fy(s.naive(phaseAt(tAt(i)))), C.inkMuted, 1.25);
+      polyline(ctx, points, (i) => a.fx(tAt(i)), (i) => a.fy(s.smooth(phaseAt(tAt(i)))), C.s3, 2.2);
+
+      const rows = [];
+      for (let n = -4; n <= 5; n++) {
+        const t = n - s.sub;
+        if (t < -3.6 || t > 3.6) continue;
+        const phase = phaseAt(t);
+        const naive = s.naive(phase);
+        const fixed = s.smooth(phase);
+        const x = a.fx(t);
+        if (Math.abs(fixed - naive) > 1e-9) {
+          ctx.beginPath();
+          ctx.moveTo(x, a.fy(naive));
+          ctx.lineTo(x, a.fy(fixed));
+          ctx.strokeStyle = C.inkMuted;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([2, 2]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        dot(ctx, x, a.fy(naive), 4, C.surface, C.s2);
+        dot(ctx, x, a.fy(fixed), 4.2, C.s1, C.surface);
+        if (Math.abs(t) < 2) rows.push({ n, t, value: s.residual(t) });
+      }
+      ctx.restore();
+
+      g = fit($('p-res'));
+      a = s.saw
+        ? axes(g, { x0: -2.4, x1: 2.4, y0: -0.6, y1: 0.75, xt: [-2, -1, 0, 1, 2].map((v) => [v, signed(v, 0)]), yt: [[-0.5, MINUS + '0.5'], [0, '0'], [0.5, '0.5']], xl: 'x (samples)' })
+        : axes(g, { x0: -2.4, x1: 2.4, y0: -0.06, y1: 0.75, xt: [-2, -1, 0, 1, 2].map((v) => [v, signed(v, 0)]), yt: [[0, '0'], [0.25, '0.25'], [0.5, '0.5']], xl: 'x (samples)' });
+      ctx = g.ctx;
+      clipPlot(ctx, a);
+      const kernel = (t) => { const u = Math.abs(t); return u < 1 ? 2 / 3 - u * u + (u * u * u) / 2 : u < 2 ? Math.pow(2 - u, 3) / 6 : 0; };
+      const xAt = (i) => -2 + (4 * i) / 399;
+      ctx.beginPath();
+      ctx.moveTo(a.fx(-2), a.fy(0));
+      for (let i = 0; i < 400; i++) ctx.lineTo(a.fx(xAt(i)), a.fy(kernel(xAt(i))));
+      ctx.fillStyle = C.border;
+      ctx.globalAlpha = 0.65;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      ctx.beginPath();
+      for (let i = 0; i < 400; i++) {
+        const x = Math.min(1.999, Math.max(-1.999, xAt(i)));
+        const y = a.fy(s.residual(x));
+        if (i === 0 || (s.saw && xAt(i - 1) < 0 && xAt(i) >= 0)) ctx.moveTo(a.fx(x), y);
+        else ctx.lineTo(a.fx(x), y);
+      }
+      ctx.strokeStyle = C.inkStrong;
+      ctx.lineWidth = 1.9;
+      ctx.stroke();
+      for (const row of rows) dot(ctx, a.fx(row.t), a.fy(row.value), 4.2, C.s1, C.surface);
+      ctx.restore();
+
+      $('p-rows').innerHTML = rows
+        .map(
+          (row) =>
+            '<tr><td>' +
+            (row.t <= 0 ? 'Before edge' : 'After edge') +
+            '</td><td class="osc-num">' +
+            signed(row.t, 2) +
+            '</td><td class="osc-num">' +
+            signed(row.value, 5) +
+            '</td><td class="osc-num">' +
+            signed(s.scale * row.value, 5) +
+            '</td></tr>'
+        )
+        .join('');
+    }
+
+    ['p-mode', 'p-spc', 'p-sub'].forEach((id) => $(id).addEventListener('input', blepDraw));
+    registerFigure(blepDraw);
+  })();
+</script>

@@ -1,0 +1,163 @@
+---
+/**
+ * Renders one cycle of all five phase-aligned shapes from the port at 64 samples/cycle,
+ * plus an interactive continuous shape-morph preview slider (0.00 to 4.00) with a
+ * faint sine reference showing that the fundamental never cancels during crossfades.
+ */
+---
+
+<figure class="osc-card" id="osc-shapes-strip">
+  <div class="osc-head">
+    <div>
+      <div class="osc-eyebrow">Interactive Waveform Continuum</div>
+      <div class="osc-title">Five Phase-Aligned Shapes on One Continuous Dial</div>
+    </div>
+  </div>
+
+  <div class="osc-panel" style="margin-bottom: 0.85rem;">
+    <p class="osc-panel-label"><b>All 5 shapes at 64 samples/cycle</b><span>each periodic wave starts at 0 and rises with +sin</span></p>
+    <canvas class="osc-cv short" id="s-cv" role="img" aria-label="One cycle each of sine, triangle, saw, square, and hash noise"></canvas>
+  </div>
+
+  <div class="osc-controls" style="margin-bottom: 0.65rem;">
+    <label class="osc-ctl">
+      <span>Continuous morph dial (<code>shape</code>)</span>
+      <output id="sm-val-o">1.50 · triangle &rarr; saw</output>
+      <input type="range" id="sm-val" min="0" max="4" step="0.02" value="1.5" />
+    </label>
+  </div>
+
+  <div class="osc-panel">
+    <p class="osc-panel-label"><b>Live blended output</b><span id="sm-note">crossfade of triangle (50%) + saw (50%)</span></p>
+    <canvas class="osc-cv mini" id="sm-cv" role="img" aria-label="Live crossfade of two neighboring waveforms"></canvas>
+  </div>
+
+  <div class="osc-legend">
+    <span><i class="osc-sw s1"></i>Blended oscillator output</span>
+    <span><i class="osc-sw s3"></i>Unit sine reference (phase-aligned fundamental)</span>
+  </div>
+
+  <p class="osc-cap">
+    Because every periodic shape is aligned to cross zero going upward at <code>phase = 0</code> (placing the saw
+    cliff at half-cycle and starting the square high), sweeping the dial from <code>0</code> to <code>3</code> never
+    hits a hollow phase-cancellation dip.
+  </p>
+</figure>
+
+<script is:inline>
+  (function () {
+    const P = window.OscPlot;
+    if (!P) return;
+    const { T, C, FONT, fit, polyline, registerFigure } = P;
+    const $ = (id) => document.getElementById(id);
+
+    function shapesDraw() {
+      const g = fit($('s-cv'));
+      const { ctx, w, h } = g;
+      const narrow = w < 560;
+      const columns = narrow ? 3 : 5;
+      const rowsCount = Math.ceil(5 / columns);
+      const gap = 14;
+      const cellW = (w - gap * (columns - 1)) / columns;
+      const cellH = (h - gap * (rowsCount - 1)) / rowsCount;
+      const increment = T.CYCLE / 64;
+      ctx.font = FONT;
+
+      for (let shape = 0; shape < 5; shape++) {
+        const x0 = (shape % columns) * (cellW + gap);
+        const y0 = Math.floor(shape / columns) * (cellH + gap);
+        const top = y0 + 20;
+        const height = cellH - 26;
+        const fy = (v) => top + (height * (1 - v)) / 2;
+
+        ctx.strokeStyle = C.border;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x0, Math.round(fy(0)) + 0.5);
+        ctx.lineTo(x0 + cellW, Math.round(fy(0)) + 0.5);
+        ctx.stroke();
+
+        ctx.fillStyle = C.inkMuted;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(shape + ' · ' + T.SHAPE_NAMES[shape], x0, y0);
+
+        const oscillator = new T.Oscillator({ increment, width: T.widthOf(0.5), seed: 1 });
+        const count = shape === 4 ? 64 : 256;
+        const fine = shape === 4 ? increment : increment / 4;
+        const values = [];
+        for (let i = 0; i <= count; i++) {
+          const phase = (i * fine) % T.CYCLE;
+          values.push(
+            shape === 4
+              ? oscillator.next(4)
+              : shape === 0
+              ? T.sine(phase)
+              : shape === 1
+              ? T.triangle(phase, increment)
+              : shape === 2
+              ? T.saw(phase, increment)
+              : T.square(phase, increment, T.widthOf(0.5))
+          );
+        }
+        polyline(ctx, count + 1, (i) => x0 + (cellW * i) / count, (i) => fy(values[i]), C.s1, 1.9);
+      }
+    }
+
+    function morphDraw() {
+      const val = Number($('sm-val').value);
+      const idx = Math.min(4, Math.trunc(val));
+      const frac = val - idx;
+      if (frac === 0 || idx === 4) {
+        $('sm-val-o').textContent = val.toFixed(2) + ' · ' + T.SHAPE_NAMES[idx];
+        $('sm-note').textContent = 'pure ' + T.SHAPE_NAMES[idx] + ' (100%)';
+      } else {
+        const p1 = Math.round((1 - frac) * 100);
+        const p2 = 100 - p1;
+        $('sm-val-o').textContent = val.toFixed(2) + ' · ' + T.SHAPE_NAMES[idx] + ' → ' + T.SHAPE_NAMES[idx + 1];
+        $('sm-note').textContent = T.SHAPE_NAMES[idx] + ' (' + p1 + '%) + ' + T.SHAPE_NAMES[idx + 1] + ' (' + p2 + '%)';
+      }
+
+      const g = fit($('sm-cv'));
+      const { ctx, w, h } = g;
+      const padX = 12;
+      const padY = 14;
+      const pw = w - 2 * padX;
+      const ph = h - 2 * padY;
+      const fy = (v) => padY + (ph * (1 - v)) / 2;
+
+      // Zero line
+      ctx.strokeStyle = C.border;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padX, Math.round(fy(0)) + 0.5);
+      ctx.lineTo(w - padX, Math.round(fy(0)) + 0.5);
+      ctx.stroke();
+
+      const samplesPerCycle = 64;
+      const increment = T.CYCLE / samplesPerCycle;
+      const totalCycles = 2;
+      const count = samplesPerCycle * totalCycles;
+      const osc = new T.Oscillator({ increment, width: T.widthOf(0.5), seed: 1 });
+      const vals = [];
+      const ref = [];
+      for (let i = 0; i <= count; i++) {
+        const phase = (i * increment) % T.CYCLE;
+        ref.push(T.sine(phase));
+        vals.push(osc.next(val));
+      }
+
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.globalAlpha = 0.65;
+      polyline(ctx, count + 1, (i) => padX + (pw * i) / count, (i) => fy(ref[i]), C.s3, 1.4);
+      ctx.restore();
+
+      polyline(ctx, count + 1, (i) => padX + (pw * i) / count, (i) => fy(vals[i]), C.s1, 2.2);
+    }
+
+    $('sm-val').addEventListener('input', morphDraw);
+    registerFigure(shapesDraw);
+    registerFigure(morphDraw);
+  })();
+</script>

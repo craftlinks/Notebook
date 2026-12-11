@@ -1,0 +1,168 @@
+---
+/**
+ * Side-by-side coherent odd-cycle FFT comparison: naive waveform vs. 4-point
+ * polyBLEP/polyBLAMP band-limited waveform, with hover identification of exact
+ * folded harmonics.
+ */
+---
+
+<figure class="osc-card" id="osc-aliasing-compare">
+  <div class="osc-head">
+    <div>
+      <div class="osc-eyebrow">Interactive Spectrum Comparison</div>
+      <div class="osc-title">True Harmonics vs. Folded Aliases (Naive vs. PolyBLEP)</div>
+    </div>
+  </div>
+
+  <div class="osc-controls">
+    <label class="osc-ctl">
+      <span>Waveform</span>
+      <output></output>
+      <select id="a-shape">
+        <option value="saw">Sawtooth</option>
+        <option value="square">Square (50%)</option>
+        <option value="pulse">Narrow pulse (10%)</option>
+        <option value="triangle">Triangle (polyBLAMP)</option>
+      </select>
+    </label>
+    <label class="osc-ctl">
+      <span>Coherent pitch (odd cycles / 8,192 samples)</span>
+      <output id="a-pitch-o"></output>
+      <input type="range" id="a-pitch" min="0" max="1000" step="1" value="708" />
+    </label>
+  </div>
+
+  <div class="osc-panels">
+    <div class="osc-panel">
+      <p class="osc-panel-label"><b>Naive (uncorrected)</b><span id="a-naive-o"></span></p>
+      <canvas class="osc-cv" id="a-naive" role="img" aria-label="Spectrum of the naive waveform"></canvas>
+    </div>
+    <div class="osc-panel">
+      <p class="osc-panel-label"><b>Band-limited (4-pt B-spline)</b><span id="a-lim-o"></span></p>
+      <canvas class="osc-cv" id="a-lim" role="img" aria-label="Spectrum of the band-limited waveform"></canvas>
+    </div>
+  </div>
+
+  <div class="osc-legend">
+    <span><i class="osc-sw s1"></i>Genuine harmonics of the note</span>
+    <span><i class="osc-sw s2"></i>Folded partials (aliasing)</span>
+  </div>
+
+  <dl class="osc-readout">
+    <div><dt>Worst alias (naive)</dt><dd id="a-r-naive"></dd></div>
+    <div><dt>Worst alias (band-limited)</dt><dd id="a-r-lim"></dd></div>
+    <div><dt>Alias suppression gain</dt><dd id="a-r-gain"></dd></div>
+  </dl>
+
+  <p class="osc-cap">
+    Because an odd number of cycles fits evenly inside 8,192 samples, every genuine harmonic lands cleanly on a multiple
+    of the cycle count, while every red spike in between is pure aliasing—zero window leakage. <strong>Hover any
+    spike</strong> to see which exact harmonic folded there.
+  </p>
+</figure>
+
+<script is:inline>
+  (function () {
+    const P = window.OscPlot;
+    if (!P) return;
+    const { T, A, RATE, N, C, MINUS, signed, logMap, hzText, fit, axes, clipPlot, hover, registerFigure } = P;
+    const $ = (id) => document.getElementById(id);
+
+    const alias = { cycles: 437, naive: null, limited: null, hits: {} };
+    const ALIAS_SHAPES = { saw: [2, 0.5], square: [3, 0.5], pulse: [3, 0.1], triangle: [1, 0.5] };
+
+    function aliasRender(shape, width, cycles) {
+      const increment = cycles * (T.CYCLE / N);
+      const oscillator = new T.Oscillator({ increment, width: T.widthOf(width), seed: 1 });
+      const limited = new Float32Array(N);
+      for (let i = 0; i < N; i++) limited[i] = oscillator.next(shape);
+      const naive = new Float32Array(N);
+      A.naiveRender(shape, increment, T.widthOf(width), naive);
+      return { limited: A.measure(limited, cycles), naive: A.measure(naive, cycles) };
+    }
+
+    function aliasCompute() {
+      const raw = logMap($('a-pitch').value / 1000, 3, 3413);
+      alias.cycles = Math.min(3413, Math.max(3, 2 * Math.round((raw - 1) / 2) + 1));
+      const [shape, width] = ALIAS_SHAPES[$('a-shape').value];
+      const result = aliasRender(shape, width, alias.cycles);
+      alias.naive = result.naive;
+      alias.limited = result.limited;
+      $('a-pitch-o').textContent = hzText((alias.cycles * RATE) / N) + ' · ' + alias.cycles + ' cyc';
+      $('a-r-naive').textContent = signed(alias.naive.foldedDbc, 1) + ' dBc';
+      $('a-r-lim').textContent = signed(alias.limited.foldedDbc, 1) + ' dBc';
+      $('a-r-gain').textContent = '+' + (alias.naive.foldedDbc - alias.limited.foldedDbc).toFixed(1) + ' dB cleaner';
+      $('a-naive-o').textContent = 'worst ' + signed(alias.naive.foldedDbc, 1) + ' dBc';
+      $('a-lim-o').textContent = 'worst ' + signed(alias.limited.foldedDbc, 1) + ' dBc';
+    }
+
+    function aliasPanel(id, measure) {
+      const g = fit($(id));
+      const a = axes(g, {
+        x0: 0, x1: 24000, y0: -120, y1: 4,
+        xt: [0, 6000, 12000, 18000, 24000].map((v) => [v, v / 1000 + 'k']),
+        yt: [[0, '0'], [-40, MINUS + '40'], [-80, MINUS + '80'], [-120, MINUS + '120']], xl: 'hertz',
+      });
+      alias.hits[id] = { a, measure };
+      const reference = measure.power[alias.cycles];
+      const { ctx } = g;
+      clipPlot(ctx, a);
+      for (const harmonic of [false, true]) {
+        ctx.beginPath();
+        for (let bin = 1; bin <= N / 2; bin++) {
+          if ((bin % alias.cycles === 0) !== harmonic) continue;
+          const level = A.decibels(measure.power[bin] / reference);
+          if (level <= -120) continue;
+          const x = a.fx((bin * RATE) / N);
+          ctx.moveTo(x, a.bottom);
+          ctx.lineTo(x, a.fy(level));
+        }
+        ctx.strokeStyle = harmonic ? C.s1 : C.s2;
+        ctx.lineWidth = harmonic ? 1.8 : 1.25;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function aliasDraw() {
+      if (!alias.naive) return;
+      aliasPanel('a-naive', alias.naive);
+      aliasPanel('a-lim', alias.limited);
+    }
+
+    function aliasSource(bin) {
+      for (let h = 1; h <= N; h++) {
+        const at = (h * alias.cycles) % N;
+        if (at === bin || N - at === bin) return h;
+      }
+      return 0;
+    }
+
+    function aliasHover(id) {
+      hover($(id), (px) => {
+        const hit = alias.hits[id];
+        if (!hit || px < hit.a.L || px > hit.a.right) return null;
+        const low = Math.max(1, Math.floor((hit.a.ix(px - 3) * N) / RATE));
+        const high = Math.min(N / 2, Math.ceil((hit.a.ix(px + 3) * N) / RATE));
+        let best = low;
+        for (let bin = low; bin <= high; bin++) if (hit.measure.power[bin] > hit.measure.power[best]) best = bin;
+        const level = A.decibels(hit.measure.power[best] / hit.measure.power[alias.cycles]);
+        if (level <= -120) return null;
+        const hz = (best * RATE) / N;
+        const what =
+          best % alias.cycles === 0
+            ? 'harmonic #' + best / alias.cycles
+            : 'harmonic #' + aliasSource(best) + ' (' + hzText((aliasSource(best) * alias.cycles * RATE) / N) + ') folded';
+        return hzText(hz) + ' · <b>' + signed(level, 1) + ' dBc</b><br>' + what;
+      });
+    }
+
+    const update = () => { aliasCompute(); aliasDraw(); };
+    $('a-shape').addEventListener('change', update);
+    $('a-pitch').addEventListener('input', update);
+    aliasHover('a-naive');
+    aliasHover('a-lim');
+    aliasCompute();
+    registerFigure(aliasDraw);
+  })();
+</script>

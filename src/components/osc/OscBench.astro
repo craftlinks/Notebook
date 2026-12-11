@@ -1,0 +1,342 @@
+---
+/**
+ * Live playable Web Audio oscillator bench with real-time AudioWorklet synthesis,
+ * band-limiting A/B toggle, 6 presets, oscilloscope, and log-frequency spectrum.
+ */
+---
+
+<figure class="osc-card" id="osc-bench-card">
+  <div class="osc-head">
+    <div>
+      <div class="osc-eyebrow">Interactive Audio Lab</div>
+      <div class="osc-title">Playable PolyBLEP Oscillator Bench</div>
+      <p class="osc-sub">
+        Click <strong>Play</strong>, pick <em>High saw</em>, sweep Frequency, and uncheck <strong>Band limiting</strong> to hear phantom aliases plunge downward.
+      </p>
+    </div>
+  </div>
+
+  <div class="osc-row">
+    <button class="osc-btn osc-btn-primary" id="b-play" type="button" aria-pressed="false">Play</button>
+    <label class="osc-check"><input type="checkbox" id="b-limited" checked /> Band limiting (4-pt polyBLEP / polyBLAMP)</label>
+    <span class="osc-status" id="b-status">Audio is off</span>
+  </div>
+
+  <div class="osc-row" aria-label="Bench presets">
+    <button class="osc-chip active" type="button" data-osc-preset="saw">Saw 220 Hz</button>
+    <button class="osc-chip" type="button" data-osc-preset="high">High saw (aliasing test)</button>
+    <button class="osc-chip" type="button" data-osc-preset="pulse">Thin 10% pulse</button>
+    <button class="osc-chip" type="button" data-osc-preset="morph">Sine &rarr; triangle morph</button>
+    <button class="osc-chip" type="button" data-osc-preset="bell">FM bell</button>
+    <button class="osc-chip" type="button" data-osc-preset="noise">Hash noise</button>
+  </div>
+
+  <div class="osc-controls">
+    <label class="osc-ctl"><span>Frequency</span><output id="b-freq-o"></output><input type="range" id="b-freq" min="0" max="1000" step="1" value="347" /></label>
+    <label class="osc-ctl"><span>Shape (continuous morph)</span><output id="b-shape-o"></output><input type="range" id="b-shape" min="0" max="4" step="0.01" value="2" /></label>
+    <label class="osc-ctl"><span>Pulse width</span><output id="b-width-o"></output><input type="range" id="b-width" min="0.05" max="0.95" step="0.01" value="0.5" /></label>
+    <label class="osc-ctl"><span>PM depth</span><output id="b-depth-o"></output><input type="range" id="b-depth" min="0" max="4" step="0.01" value="0" /></label>
+    <label class="osc-ctl"><span>Modulator ratio</span><output id="b-ratio-o"></output><input type="range" id="b-ratio" min="0.25" max="8" step="0.25" value="1" /></label>
+    <label class="osc-ctl"><span>Analog drift</span><output id="b-drift-o"></output><input type="range" id="b-drift" min="0" max="50" step="1" value="0" /></label>
+    <label class="osc-ctl"><span>Output volume</span><output id="b-vol-o"></output><input type="range" id="b-vol" min="0" max="100" step="1" value="20" /></label>
+  </div>
+
+  <div class="osc-panels">
+    <div class="osc-panel">
+      <p class="osc-panel-label"><b>Time-Domain Scope</b><span id="b-scope-note"></span></p>
+      <canvas class="osc-cv" id="b-scope" role="img" aria-label="Waveform over several cycles"></canvas>
+    </div>
+    <div class="osc-panel">
+      <p class="osc-panel-label"><b>Log Spectrum</b><span>dB re full-scale sine</span></p>
+      <canvas class="osc-cv" id="b-spec" role="img" aria-label="Frequency spectrum from 20 Hz to 24 kHz"></canvas>
+    </div>
+  </div>
+
+  <dl class="osc-readout">
+    <div><dt>Phase increment &Delta;</dt><dd id="b-inc"></dd></div>
+    <div><dt>Samples per cycle</dt><dd id="b-spc"></dd></div>
+    <div><dt>Harmonics below 24 kHz</dt><dd id="b-harm"></dd></div>
+  </dl>
+
+  <p class="osc-cap">
+    Scope and spectrum are computed directly from an 8,192-sample render of the bit-exact JavaScript port (with drift
+    frozen at zero so the waveform holds steady). Live sound runs the identical factory inside a Web Audio
+    <code>AudioWorklet</code> at 48&nbsp;kHz. Hover either plot to inspect individual sample amplitudes or spectral bins.
+  </p>
+</figure>
+
+<script is:inline>
+  (function () {
+    const P = window.OscPlot;
+    if (!P) return;
+    const { T, A, RATE, N, C, MINUS, group, signed, hex, logMap, hzText, fit, axes, clipPlot, polyline, dot, hover, registerFigure } = P;
+    const $ = (id) => document.getElementById(id);
+
+    // Self-contained voice factory (serialized into AudioWorklet via toString()).
+    function benchVoiceFactory(T, A, rate) {
+      const params = { frequency: 220, pitch: 0, shape: 2, width: 0.5, phase: 0, drift: 0, ratio: 1, depth: 0, limited: true, gain: 0 };
+      const carrier = new T.OscModule(rate, 7);
+      const modulator = new T.Oscillator({ increment: T.incrementAt(rate, 220, 0), width: T.widthOf(0.5), seed: 7 });
+      let gain = 0;
+      let modulatorHz = NaN;
+
+      function naive(shape, phase, width, frame, seed) {
+        const index = Math.trunc(shape);
+        const fraction = shape - index;
+        const one = (i) => (i === 0 ? T.sine(phase) : i === 4 ? T.noise(frame, seed) : A.naiveAt(i, phase, width));
+        const low = one(index);
+        return fraction > 0 ? low + (one(index + 1) - low) * fraction : low;
+      }
+
+      function render(out) {
+        const p = params;
+        const hz = Math.min(Math.max(p.frequency * p.ratio, 20), 20000);
+        if (hz !== modulatorHz) {
+          modulator.tune(T.incrementAt(rate, hz, 0));
+          modulatorHz = hz;
+        }
+        const kernel = carrier.kernel;
+        for (let i = 0; i < out.length; i++) {
+          const mod = p.depth === 0 ? 0 : modulator.next(0) * p.depth;
+          const frame = kernel.frame;
+          let value = carrier.next(p, mod);
+          if (!p.limited) {
+            const read = (kernel.phase - kernel.increment + kernel.offset) >>> 0;
+            value = naive(Math.min(Math.max(p.shape, 0), 4), read, kernel.width, frame, kernel.seed);
+          }
+          gain += (p.gain - gain) * 0.002;
+          out[i] = value * gain;
+        }
+      }
+
+      return { params, render, snap: () => { gain = params.gain; } };
+    }
+
+    const bench = { frequency: 220, shape: 2, width: 0.5, depth: 0, ratio: 1, driftCents: 0, volume: 20, limited: true, playing: false };
+    const presets = {
+      saw: { frequency: 220, shape: 2, width: 0.5, depth: 0, ratio: 1, driftCents: 0 },
+      high: { frequency: 2637, shape: 2, width: 0.5, depth: 0, ratio: 1, driftCents: 0 },
+      pulse: { frequency: 110, shape: 3, width: 0.1, depth: 0, ratio: 1, driftCents: 0 },
+      morph: { frequency: 330, shape: 0.5, width: 0.5, depth: 0, ratio: 1, driftCents: 12 },
+      bell: { frequency: 330, shape: 0, width: 0.5, depth: 0.8, ratio: 3.5, driftCents: 0 },
+      noise: { frequency: 220, shape: 4, width: 0.5, depth: 0, ratio: 1, driftCents: 0 },
+    };
+
+    function benchParams() {
+      return {
+        frequency: bench.frequency, pitch: 0, shape: bench.shape, width: bench.width, phase: 0,
+        drift: bench.driftCents / 1200, ratio: bench.ratio, depth: bench.depth, limited: bench.limited,
+        gain: bench.playing ? (bench.volume / 100) * 0.5 : 0,
+      };
+    }
+
+    let audio = null;
+    async function audioStart() {
+      const Context = window.AudioContext || window.webkitAudioContext;
+      if (!Context) throw new Error('Web Audio is not available in this browser.');
+      let context;
+      try {
+        context = new Context({ sampleRate: RATE });
+      } catch (_) {
+        context = new Context();
+      }
+      let post;
+      let engine;
+      try {
+        const source =
+          'const T=(' + window.thrumOscFactory + ')();const A=(' + window.thrumAnalysisFactory + ')();const make=' + benchVoiceFactory + ';' +
+          'class Bench extends AudioWorkletProcessor{constructor(){super();this.voice=make(T,A,sampleRate);' +
+          'this.port.onmessage=(event)=>Object.assign(this.voice.params,event.data);}' +
+          'process(inputs,outputs){const out=outputs[0];this.voice.render(out[0]);' +
+          'for(let c=1;c<out.length;c++)out[c].set(out[0]);return true;}}' +
+          "registerProcessor('thrum-bench',Bench);";
+        const url = URL.createObjectURL(new Blob([source], { type: 'application/javascript' }));
+        await context.audioWorklet.addModule(url);
+        const node = new AudioWorkletNode(context, 'thrum-bench', { numberOfInputs: 0, outputChannelCount: [2] });
+        node.connect(context.destination);
+        post = (message) => node.port.postMessage(message);
+        engine = 'AudioWorklet';
+      } catch (_) {
+        const voice = benchVoiceFactory(T, A, context.sampleRate);
+        const node = context.createScriptProcessor(1024, 0, 2);
+        node.onaudioprocess = (event) => {
+          const left = event.outputBuffer.getChannelData(0);
+          voice.render(left);
+          event.outputBuffer.getChannelData(1).set(left);
+        };
+        node.connect(context.destination);
+        post = (message) => Object.assign(voice.params, message);
+        engine = 'ScriptProcessor';
+      }
+      audio = { context, post, engine };
+    }
+
+    function benchSend() {
+      if (audio) audio.post(benchParams());
+    }
+
+    async function benchToggle() {
+      const button = $('b-play');
+      const status = $('b-status');
+      try {
+        if (!audio) {
+          status.textContent = 'Starting audio…';
+          await audioStart();
+        }
+        bench.playing = !bench.playing;
+        if (bench.playing) await audio.context.resume();
+        benchSend();
+        button.textContent = bench.playing ? 'Stop' : 'Play';
+        button.setAttribute('aria-pressed', String(bench.playing));
+        status.textContent = bench.playing
+          ? audio.engine + ' at ' + (audio.context.sampleRate / 1000).toFixed(1) + ' kHz'
+          : 'Audio is off';
+      } catch (error) {
+        bench.playing = false;
+        status.textContent = 'Audio could not start: ' + error.message;
+      }
+    }
+
+    let benchSamples = new Float32Array(N);
+    let benchPower = new Float64Array(N / 2 + 1);
+
+    function benchCompute() {
+      const voice = benchVoiceFactory(T, A, RATE);
+      Object.assign(voice.params, benchParams(), { drift: 0, gain: 1 });
+      voice.snap();
+      benchSamples = new Float32Array(N);
+      voice.render(benchSamples);
+      const windowed = new Float64Array(N);
+      for (let i = 0; i < N; i++) windowed[i] = benchSamples[i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
+      benchPower = A.powerSpectrum(windowed);
+    }
+
+    function benchScopeCount() {
+      const cycles = bench.depth > 0 && bench.ratio < 1 ? 3 / bench.ratio : 3;
+      return Math.min(N, Math.max(12, Math.ceil((cycles * RATE) / bench.frequency)));
+    }
+
+    let benchScopeAxes = null;
+    let benchSpecAxes = null;
+    function benchDraw() {
+      const count = benchScopeCount();
+      const ms = ((count - 1) / RATE) * 1000;
+      const traceColor = bench.limited ? C.s1 : C.s2;
+
+      let g = fit($('b-scope'));
+      const xt = [0, 1, 2, 3].map((k) => [(ms * k) / 3, ((ms * k) / 3).toFixed(ms < 3 ? 2 : 1)]);
+      let a = axes(g, { x0: 0, x1: ms, y0: -1.15, y1: 1.15, xt, yt: [[-1, MINUS + '1'], [0, '0'], [1, '1']], xl: 'milliseconds' });
+      benchScopeAxes = a;
+      clipPlot(g.ctx, a);
+      const xAt = (i) => a.fx((i / RATE) * 1000);
+      const yAt = (i) => a.fy(benchSamples[i]);
+      polyline(g.ctx, count, xAt, yAt, traceColor, count > 140 ? 1.6 : 1.15);
+      if (count <= 140) for (let i = 0; i < count; i++) dot(g.ctx, xAt(i), yAt(i), 2.5, traceColor, null);
+      g.ctx.restore();
+      $('b-scope-note').textContent = count <= 140 ? 'each dot = 1 sample' : group(count) + ' samples';
+
+      g = fit($('b-spec'));
+      a = axes(g, {
+        x0: 20, x1: 24000, y0: -120, y1: 6, xlog: true,
+        xt: [[20, '20'], [100, '100'], [1000, '1k'], [10000, '10k']],
+        yt: [[0, '0'], [-40, MINUS + '40'], [-80, MINUS + '80'], [-120, MINUS + '120']], xl: 'hertz',
+      });
+      benchSpecAxes = a;
+      clipPlot(g.ctx, a);
+      const first = Math.ceil((20 * N) / RATE);
+      const bins = N / 2 - first + 1;
+      const db = (k) => Math.max(-125, A.decibels(benchPower[k] * 8));
+      g.ctx.beginPath();
+      g.ctx.moveTo(a.fx((first * RATE) / N), a.bottom);
+      for (let i = 0; i < bins; i++) g.ctx.lineTo(a.fx(((first + i) * RATE) / N), a.fy(db(first + i)));
+      g.ctx.lineTo(a.right, a.bottom);
+      g.ctx.globalAlpha = 0.14;
+      g.ctx.fillStyle = traceColor;
+      g.ctx.fill();
+      g.ctx.globalAlpha = 1;
+      polyline(g.ctx, bins, (i) => a.fx(((first + i) * RATE) / N), (i) => a.fy(db(first + i)), traceColor, 1.35);
+      g.ctx.restore();
+    }
+
+    function benchReadouts() {
+      $('b-freq-o').textContent = hzText(bench.frequency);
+      const index = Math.trunc(bench.shape);
+      const fraction = bench.shape - index;
+      $('b-shape-o').textContent =
+        fraction === 0
+          ? bench.shape.toFixed(2) + ' · ' + T.SHAPE_NAMES[index]
+          : bench.shape.toFixed(2) + ' · ' + T.SHAPE_NAMES[index] + ' → ' + T.SHAPE_NAMES[index + 1];
+      $('b-width-o').textContent = Math.round(bench.width * 100) + '%';
+      $('b-depth-o').textContent = bench.depth.toFixed(2) + ' cyc (I = ' + (bench.depth * 2 * Math.PI).toFixed(2) + ')';
+      $('b-ratio-o').textContent = bench.ratio.toFixed(2) + '× carrier';
+      $('b-drift-o').textContent = '±' + bench.driftCents + ' cents';
+      $('b-vol-o').textContent = bench.volume + '%';
+      const increment = T.incrementOf(bench.frequency, 0);
+      $('b-inc').textContent = group(increment) + ' · ' + hex(increment);
+      $('b-spc').textContent = (T.CYCLE / increment).toFixed(2);
+      $('b-harm').textContent = group(Math.floor(24000 / bench.frequency));
+    }
+
+    function clearPresetChips() {
+      document.querySelectorAll('[data-osc-preset]').forEach((b) => b.classList.remove('active'));
+    }
+
+    function benchRefresh() {
+      benchReadouts();
+      benchSend();
+      benchCompute();
+      benchDraw();
+    }
+
+    function benchSync() {
+      $('b-freq').value = Math.round((1000 * Math.log(bench.frequency / 20)) / Math.log(1000));
+      $('b-shape').value = bench.shape;
+      $('b-width').value = bench.width;
+      $('b-depth').value = bench.depth;
+      $('b-ratio').value = bench.ratio;
+      $('b-drift').value = bench.driftCents;
+    }
+
+    $('b-play').addEventListener('click', benchToggle);
+    $('b-limited').addEventListener('change', (e) => { bench.limited = e.target.checked; benchRefresh(); });
+    $('b-freq').addEventListener('input', (e) => { clearPresetChips(); bench.frequency = logMap(e.target.value / 1000, 20, 20000); benchRefresh(); });
+    $('b-shape').addEventListener('input', (e) => { clearPresetChips(); bench.shape = Number(e.target.value); benchRefresh(); });
+    $('b-width').addEventListener('input', (e) => { clearPresetChips(); bench.width = Number(e.target.value); benchRefresh(); });
+    $('b-depth').addEventListener('input', (e) => { clearPresetChips(); bench.depth = Number(e.target.value); benchRefresh(); });
+    $('b-ratio').addEventListener('input', (e) => { clearPresetChips(); bench.ratio = Number(e.target.value); benchRefresh(); });
+    $('b-drift').addEventListener('input', (e) => { clearPresetChips(); bench.driftCents = Number(e.target.value); benchRefresh(); });
+    $('b-vol').addEventListener('input', (e) => { bench.volume = Number(e.target.value); benchReadouts(); benchSend(); });
+
+    document.querySelectorAll('[data-osc-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        clearPresetChips();
+        btn.classList.add('active');
+        Object.assign(bench, presets[btn.dataset.oscPreset]);
+        benchSync();
+        benchRefresh();
+      });
+    });
+
+    hover($('b-scope'), (px) => {
+      const a = benchScopeAxes;
+      if (!a || px < a.L || px > a.right) return null;
+      const i = Math.min(benchScopeCount() - 1, Math.max(0, Math.round((a.ix(px) / 1000) * RATE)));
+      return 'sample ' + i + ' · <b>' + signed(benchSamples[i], 4) + '</b>';
+    });
+
+    hover($('b-spec'), (px) => {
+      const a = benchSpecAxes;
+      if (!a || px < a.L || px > a.right) return null;
+      const low = Math.max(1, Math.floor((a.ix(px - 3) * N) / RATE));
+      const high = Math.min(N / 2, Math.ceil((a.ix(px + 3) * N) / RATE));
+      let best = low;
+      for (let k = low; k <= high; k++) if (benchPower[k] > benchPower[best]) best = k;
+      return hzText((best * RATE) / N) + ' · <b>' + signed(A.decibels(benchPower[best] * 8), 1) + ' dB</b>';
+    });
+
+    benchSync();
+    benchReadouts();
+    benchCompute();
+    registerFigure(benchDraw);
+  })();
+</script>

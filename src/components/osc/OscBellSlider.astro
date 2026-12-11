@@ -1,0 +1,159 @@
+---
+/**
+ * Interactive visualization of the 4-sample cubic B-spline bell sliding across a
+ * sharp step discontinuity to form a smooth S-curve, plus the 4-stage box-to-bell
+ * repeated-averaging construction.
+ */
+---
+
+<figure class="osc-card" id="osc-bell-slider">
+  <div class="osc-head">
+    <div>
+      <div class="osc-eyebrow">Geometric Intuition</div>
+      <div class="osc-title">Sliding the Cubic B-Spline Bell Across a Cliff Edge</div>
+    </div>
+  </div>
+
+  <div class="osc-controls">
+    <label class="osc-ctl">
+      <span>Sample position relative to the jump</span>
+      <output id="bl-t-o"></output>
+      <input type="range" id="bl-t" min="-3" max="3" step="0.1" value="-0.5" />
+    </label>
+  </div>
+
+  <div class="osc-panel" style="margin-bottom: 0.75rem;">
+    <p class="osc-panel-label"><b>Cubic B-spline &beta;(t) centered on the sample</b><span>area past the jump: <b id="bl-share"></b></span></p>
+    <canvas class="osc-cv short" id="bl-top" role="img" aria-label="Bell-shaped weight centered on the sample over a sharp step"></canvas>
+  </div>
+
+  <div class="osc-panel" style="margin-bottom: 0.9rem;">
+    <p class="osc-panel-label"><b>Resulting smoothed step S(x)</b><span>hard cliff &rarr; gentle S-curve</span></p>
+    <canvas class="osc-cv short" id="bl-bot" role="img" aria-label="Sharp step and its smoothed S-curve"></canvas>
+  </div>
+
+  <div class="bell-stages-head">How the bell is built: three 1-sample sliding averages of a unit box</div>
+  <div class="bell-stages">
+    <div class="osc-panel"><p class="osc-panel-label"><b>1. Box</b><span>width 1</span></p><canvas class="osc-cv mini" id="bl-s0" role="img" aria-label="Unit box"></canvas></div>
+    <div class="osc-panel"><p class="osc-panel-label"><b>2. Triangle</b><span>width 2</span></p><canvas class="osc-cv mini" id="bl-s1" role="img" aria-label="Triangle"></canvas></div>
+    <div class="osc-panel"><p class="osc-panel-label"><b>3. Quadratic</b><span>width 3</span></p><canvas class="osc-cv mini" id="bl-s2" role="img" aria-label="Quadratic B-spline"></canvas></div>
+    <div class="osc-panel"><p class="osc-panel-label"><b>4. Cubic &beta;</b><span>width 4</span></p><canvas class="osc-cv mini" id="bl-s3" role="img" aria-label="Cubic B-spline bell"></canvas></div>
+  </div>
+
+  <p class="osc-cap">
+    Drag the sample across the dashed jump at <code>0</code>: the shaded share of the bell that has crossed the cliff is
+    the smoothed sample value—<code>0</code> while wholly before, <code>0.5</code> when straddling the cliff, and
+    <code>1</code> once wholly past. The three labeled weights at <code>-1, 0, +1</code> sum to <code>1</code>, so
+    flat stretches and straight ramps are preserved without distortion.
+  </p>
+</figure>
+
+<style>
+  .bell-stages-head {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+    margin: 0.25rem 0 0.55rem;
+  }
+
+  .bell-stages {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 0.65rem;
+  }
+</style>
+
+<script is:inline>
+  (function () {
+    const P = window.OscPlot;
+    if (!P) return;
+    const { T, C, signed, fit, axes, clipPlot, polyline, dot, registerFigure } = P;
+    const $ = (id) => document.getElementById(id);
+
+    const bellStages = [
+      (u) => (u < 0.5 ? 1 : 0),
+      (u) => (u < 1 ? 1 - u : 0),
+      (u) => (u < 0.5 ? 0.75 - u * u : u < 1.5 ? ((1.5 - u) * (1.5 - u)) / 2 : 0),
+      (u) => (u < 1 ? 2 / 3 - u * u + (u * u * u) / 2 : u < 2 ? Math.pow(2 - u, 3) / 6 : 0),
+    ];
+    const bellAt = (t) => bellStages[3](Math.abs(t));
+    const smoothStep = (x) => (x <= -2 ? 0 : x >= 2 ? 1 : (x >= 0 ? 1 : 0) + T.residualStep(x));
+
+    function bellDraw() {
+      const at = Number($('bl-t').value);
+      $('bl-t-o').textContent = signed(at, 1) + ' samples';
+      $('bl-share').textContent = smoothStep(at).toFixed(3);
+      const ticks = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((v) => [v, signed(v, 0)]);
+      const frame = { x0: -4, x1: 4, y0: 0, y1: 1.15, xt: ticks, yt: [[0, '0'], [1, '1']], left: 30 };
+      const points = 801;
+      const tAt = (i) => -4 + (8 * i) / (points - 1);
+      const jump = (ctx, a) => {
+        ctx.setLineDash([5, 4]);
+        const xs = [-4, 0, 0, 4];
+        const ys = [0, 0, 1, 1];
+        polyline(ctx, 4, (i) => a.fx(xs[i]), (i) => a.fy(ys[i]), C.inkMuted, 1.5);
+        ctx.setLineDash([]);
+      };
+
+      let g = fit($('bl-top'));
+      let a = axes(g, frame);
+      let ctx = g.ctx;
+      clipPlot(ctx, a);
+      const low = Math.max(0, at - 2);
+      const high = at + 2;
+      if (high > low) {
+        ctx.beginPath();
+        ctx.moveTo(a.fx(low), a.fy(0));
+        for (let i = 0; i <= 200; i++) {
+          const t = low + ((high - low) * i) / 200;
+          ctx.lineTo(a.fx(t), a.fy(bellAt(t - at)));
+        }
+        ctx.lineTo(a.fx(high), a.fy(0));
+        ctx.globalAlpha = 0.28;
+        ctx.fillStyle = C.s1;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      jump(ctx, a);
+      polyline(ctx, points, (i) => a.fx(tAt(i)), (i) => a.fy(bellAt(tAt(i) - at)), C.s1, 2.2);
+      for (const k of [-1, 0, 1]) {
+        const x = a.fx(at + k);
+        const y = a.fy(bellAt(k));
+        dot(ctx, x, y, 4, C.s1, C.surface);
+        ctx.fillStyle = C.inkMuted;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(bellAt(k).toFixed(2), x, y - 7);
+      }
+      ctx.restore();
+
+      g = fit($('bl-bot'));
+      a = axes(g, { ...frame, xl: 'samples from the jump' });
+      ctx = g.ctx;
+      clipPlot(ctx, a);
+      jump(ctx, a);
+      polyline(ctx, points, (i) => a.fx(tAt(i)), (i) => a.fy(smoothStep(tAt(i))), C.s3, 2.2);
+      polyline(ctx, 2, () => a.fx(at), (i) => a.fy(i ? smoothStep(at) : 0), C.s1, 1.4);
+      dot(ctx, a.fx(at), a.fy(smoothStep(at)), 5, C.s1, C.surface);
+      ctx.restore();
+
+      bellStages.forEach((shape, stage) => {
+        const gs = fit($('bl-s' + stage));
+        const as = axes(gs, {
+          x0: -2.3, x1: 2.3, y0: 0, y1: 1.12,
+          xt: [-2, -1, 0, 1, 2].map((v) => [v, signed(v, 0)]),
+          yt: [[0, '0'], [1, '1']], left: 24, right: 8,
+        });
+        const n = 461;
+        const u = (i) => -2.3 + (4.6 * i) / (n - 1);
+        polyline(gs.ctx, n, (i) => as.fx(u(i)), (i) => as.fy(shape(Math.abs(u(i)))), stage === 3 ? C.s3 : C.s1, 2);
+      });
+    }
+
+    $('bl-t').addEventListener('input', bellDraw);
+    registerFigure(bellDraw);
+  })();
+</script>

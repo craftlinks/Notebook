@@ -1,0 +1,123 @@
+---
+/**
+ * Interactive visualizer of two SplitMix64 + smoothstep analog drift trajectories
+ * over 60 seconds, with live 440 Hz beat-rate hover readout.
+ */
+---
+
+<figure class="osc-card" id="osc-drift-explorer">
+  <div class="osc-head">
+    <div>
+      <div class="osc-eyebrow">Interactive Wander Lab</div>
+      <div class="osc-title">Two Unison Oscillators Drifting Over One Minute</div>
+    </div>
+  </div>
+
+  <div class="osc-controls">
+    <label class="osc-ctl">
+      <span>Seed A</span>
+      <output></output>
+      <input type="number" id="d-seed-a" min="0" max="4294967295" step="1" value="1" />
+    </label>
+    <label class="osc-ctl">
+      <span>Seed B</span>
+      <output></output>
+      <input type="number" id="d-seed-b" min="0" max="4294967295" step="1" value="7" />
+    </label>
+    <label class="osc-ctl">
+      <span>Max drift depth</span>
+      <output id="d-amount-o"></output>
+      <input type="range" id="d-amount" min="1" max="50" step="1" value="18" />
+    </label>
+  </div>
+
+  <div class="osc-panel">
+    <p class="osc-panel-label"><b>Pitch excursion in cents</b><span>3-second smoothstep segments · hover for beat rate at 440 Hz</span></p>
+    <canvas class="osc-cv" id="d-cv" role="img" aria-label="Pitch offset in cents over sixty seconds for two oscillator seeds"></canvas>
+  </div>
+
+  <div class="osc-legend">
+    <span><i class="osc-sw s1"></i>Oscillator A</span>
+    <span><i class="osc-sw s2"></i>Oscillator B</span>
+    <span><i class="osc-sw dot"></i>SplitMix64 target knots (every 3&nbsp;s)</span>
+  </div>
+
+  <p class="osc-cap">
+    Both curves start at exactly <code>0</code> cents so freshly triggered notes begin cleanly in tune before slowly
+    wandering apart. Within a single stereo module, both lanes share one drift curve so mono patches stay mono; two
+    separate modules receive distinct seeds and produce rich, slow analog beating.
+  </p>
+</figure>
+
+<script is:inline>
+  (function () {
+    const P = window.OscPlot;
+    if (!P) return;
+    const { T, C, signed, fit, axes, clipPlot, polyline, dot, hover, registerFigure } = P;
+    const $ = (id) => document.getElementById(id);
+
+    const drift = { a: null, b: null, axes: null };
+    const DRIFT_STEPS = 60 * T.STEPS_PER_SECOND;
+
+    function driftCurve(seed) {
+      const curve = new T.Drift(seed);
+      const values = new Float32Array(DRIFT_STEPS + 1);
+      for (let i = 0; i <= DRIFT_STEPS; i++) values[i] = curve.next(1);
+      return values;
+    }
+
+    function driftCompute() {
+      const seedOf = (id) => Math.min(4294967295, Math.max(0, Math.trunc(Number($(id).value) || 0)));
+      drift.a = driftCurve(seedOf('d-seed-a'));
+      drift.b = driftCurve(seedOf('d-seed-b'));
+    }
+
+    function driftDraw() {
+      if (!drift.a) return;
+      const cents = Number($('d-amount').value);
+      $('d-amount-o').textContent = '±' + cents + ' cents';
+      const g = fit($('d-cv'));
+      const a = axes(g, {
+        x0: 0, x1: 60, y0: -55, y1: 55,
+        xt: [0, 10, 20, 30, 40, 50, 60].map((v) => [v, String(v)]),
+        yt: [-50, -25, 0, 25, 50].map((v) => [v, signed(v, 0)]),
+        xl: 'seconds', yl: 'cents',
+      });
+      drift.axes = a;
+      const { ctx } = g;
+      clipPlot(ctx, a);
+      const stride = 10;
+      const count = DRIFT_STEPS / stride + 1;
+      for (const [values, color] of [[drift.a, C.s1], [drift.b, C.s2]]) {
+        polyline(ctx, count, (i) => a.fx((i * stride) / T.STEPS_PER_SECOND), (i) => a.fy(values[i * stride] * cents), color, 2.1);
+        for (let step = T.DRIFT_SEGMENT_STEPS; step <= DRIFT_STEPS; step += T.DRIFT_SEGMENT_STEPS) {
+          dot(ctx, a.fx(step / T.STEPS_PER_SECOND), a.fy(values[step] * cents), 3.2, color, C.surface);
+        }
+      }
+      ctx.restore();
+    }
+
+    const recompute = () => { driftCompute(); driftDraw(); };
+    $('d-seed-a').addEventListener('input', recompute);
+    $('d-seed-b').addEventListener('input', recompute);
+    $('d-amount').addEventListener('input', driftDraw);
+
+    hover($('d-cv'), (px) => {
+      const a = drift.axes;
+      if (!a || px < a.L || px > a.right) return null;
+      const cents = Number($('d-amount').value);
+      const step = Math.min(DRIFT_STEPS, Math.max(0, Math.round(a.ix(px) * T.STEPS_PER_SECOND)));
+      const ca = drift.a[step] * cents;
+      const cb = drift.b[step] * cents;
+      const beat = Math.abs(440 * (Math.pow(2, ca / 1200) - Math.pow(2, cb / 1200)));
+      return (
+        (step / T.STEPS_PER_SECOND).toFixed(1) + ' s<br>' +
+        'A: <b>' + signed(ca, 1) + '</b> cents · B: <b>' + signed(cb, 1) + '</b> cents<br>' +
+        'beats at <b>' + beat.toFixed(2) + ' Hz</b> (on A440)'
+      );
+    });
+
+    driftCompute();
+    registerFigure(driftDraw);
+  })();
+</script>
