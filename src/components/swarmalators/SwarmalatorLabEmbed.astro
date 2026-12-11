@@ -42,7 +42,7 @@ const defaultPreset = quickPresets[0].id;
   <div class="sw-lab-frame">
     <iframe
       id="sw-lab-iframe"
-      src={`${appUrl}?preset=${defaultPreset}&embed=1`}
+      src={`${appUrl}?preset=${defaultPreset}&embed=1&v=2`}
       title="Swarmalators live WebGPU compute laboratory"
       loading="lazy"
     ></iframe>
@@ -70,7 +70,7 @@ const defaultPreset = quickPresets[0].id;
       if (iframe && iframe.contentWindow) {
         iframe.contentWindow.postMessage({ type: 'swarmalators-preset', preset: presetId }, '*');
       } else if (iframe) {
-        iframe.src = baseUrl + '?preset=' + encodeURIComponent(presetId) + '&embed=1';
+        iframe.src = baseUrl + '?preset=' + encodeURIComponent(presetId) + '&embed=1&v=2';
       }
     }
 
